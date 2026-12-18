@@ -107,7 +107,7 @@ export function ScannerPage() {
   }, [selectedEventId, eventLocations, selectedLocationId]);
 
   const loadPosHistory = useCallback(async () => {
-    if (!selectedEventId) return;
+    if (!selectedEventId || !selectedLocationId) return;
     let query = supabase
       .from('attendance')
       .select(`
@@ -117,15 +117,12 @@ export function ScannerPage() {
         checkin_locations(name)
       `)
       .eq('event_id', selectedEventId)
+      .eq('location_id', selectedLocationId)
       .neq('status', 'cancelled')
       .order('checked_in_at', { ascending: false })
       .limit(12);
 
-    if (selectedLocationId) {
-      query = query.eq('location_id', selectedLocationId);
-    }
-
-    const { data, count } = await query;
+    const { data } = await query;
     const { count: posCount } = await supabase
       .from('attendance')
       .select('*', { count: 'exact', head: true })

@@ -15,8 +15,12 @@ async function main() {
 
   const consoleErrors = [];
   const pageErrors = [];
+  const failedResponses = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('response', (res) => {
+    if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
   });
   page.on('pageerror', (err) => {
     pageErrors.push(err.message);
@@ -91,8 +95,7 @@ async function main() {
   await browser.close();
 
   assert.equal(pageErrors.length, 0, `Uncaught page errors: ${pageErrors.join('; ')}`);
-  // Filter out expected 503 if edge-runtime isn't up yet? No, we didn't call edge functions in this navigation pass!
-  assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
+  assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')} | URLs: ${failedResponses.join('; ')}`);
   console.log('\nALL 15 PAGES + QR PREVIEW + PRINTING + DARK MODE + RBAC VERIFIED IN CHROME WITH 0 ERRORS!');
 }
 

@@ -3,8 +3,12 @@ import { UserCheck, Plus, Search, Edit2, Power, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Modal } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatRelation } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
+
+const PAGE_SIZE = 50;
 
 const EMPTY_FORM = {
   family_id: '',
@@ -22,6 +26,7 @@ export function GuardiansPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [relationFilter, setRelationFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -31,27 +36,29 @@ export function GuardiansPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ data: gData, error: gErr }, { data: fData, error: fErr }] = await Promise.all([
-        supabase
-          .from('guardians')
-          .select(`
-            *,
-            families(id, family_code, head_name, region),
-            student_guardians(students(id, nis, full_name, class_name))
-          `)
-          .is('deleted_at', null)
-          .order('full_name', { ascending: true }),
-        supabase
-          .from('families')
-          .select('id, family_code, head_name')
-          .is('deleted_at', null)
-          .eq('is_active', true)
-          .order('family_code', { ascending: true }),
+      const [gData, fData] = await Promise.all([
+        fetchAllPages(() =>
+          supabase
+            .from('guardians')
+            .select(`
+              *,
+              families(id, family_code, head_name, region),
+              student_guardians(students(id, nis, full_name, class_name))
+            `)
+            .is('deleted_at', null)
+            .order('full_name', { ascending: true })
+        ),
+        fetchAllPages(() =>
+          supabase
+            .from('families')
+            .select('id, family_code, head_name')
+            .is('deleted_at', null)
+            .eq('is_active', true)
+            .order('family_code', { ascending: true })
+        ),
       ]);
-      if (gErr) throw gErr;
-      if (fErr) throw fErr;
-      setGuardians(gData || []);
-      setFamilies(fData || []);
+      setGuardians(gData);
+      setFamilies(fData);
     } catch (err) {
       toast.error('Gagal memuat data wali', err.message);
     } finally {
@@ -83,6 +90,8 @@ export function GuardiansPage() {
     }
     return true;
   });
+
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const openCreate = () => {
     setEditing(null);
@@ -224,7 +233,7 @@ export function GuardiansPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filtered.map((g) => (
+                {paged.map((g) => (
                   <tr key={g.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-4 py-3">
                       <p className="font-bold text-slate-900 dark:text-white">{g.full_name}</p>
@@ -292,6 +301,7 @@ export function GuardiansPage() {
               </tbody>
             </table>
           </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       )}
 

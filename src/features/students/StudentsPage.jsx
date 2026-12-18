@@ -3,8 +3,12 @@ import { GraduationCap, Plus, Search, Edit2, Link2, Trash2, Loader2 } from 'luci
 import { supabase } from '@/lib/supabase';
 import { Modal } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatRelation } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
+
+const PAGE_SIZE = 50;
 
 const EMPTY_FORM = {
   nis: '',
@@ -21,6 +25,7 @@ export function StudentsPage() {
   const [guardians, setGuardians] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -34,28 +39,30 @@ export function StudentsPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ data: sData, error: sErr }, { data: gData, error: gErr }] = await Promise.all([
-        supabase
-          .from('students')
-          .select(`
-            *,
-            student_guardians(id, relationship_label, is_primary,
-              guardians(id, full_name, relation_to_family, families(family_code, head_name))
-            )
-          `)
-          .is('deleted_at', null)
-          .order('nis', { ascending: true }),
-        supabase
-          .from('guardians')
-          .select('id, full_name, relation_to_family, families(family_code, head_name)')
-          .is('deleted_at', null)
-          .eq('is_active', true)
-          .order('full_name', { ascending: true }),
+      const [sData, gData] = await Promise.all([
+        fetchAllPages(() =>
+          supabase
+            .from('students')
+            .select(`
+              *,
+              student_guardians(id, relationship_label, is_primary,
+                guardians(id, full_name, relation_to_family, families(family_code, head_name))
+              )
+            `)
+            .is('deleted_at', null)
+            .order('nis', { ascending: true })
+        ),
+        fetchAllPages(() =>
+          supabase
+            .from('guardians')
+            .select('id, full_name, relation_to_family, families(family_code, head_name)')
+            .is('deleted_at', null)
+            .eq('is_active', true)
+            .order('full_name', { ascending: true })
+        ),
       ]);
-      if (sErr) throw sErr;
-      if (gErr) throw gErr;
-      setStudents(sData || []);
-      setGuardians(gData || []);
+      setStudents(sData);
+      setGuardians(gData);
     } catch (err) {
       toast.error('Gagal memuat data santri', err.message);
     } finally {
@@ -80,6 +87,8 @@ export function StudentsPage() {
       )
     );
   });
+
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const openCreate = () => {
     setEditing(null);
@@ -220,7 +229,7 @@ export function StudentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filtered.map((s) => (
+                {paged.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-4 py-3 font-mono font-semibold text-emerald-800 dark:text-emerald-400">
                       {s.nis}
@@ -273,6 +282,7 @@ export function StudentsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       )}
 

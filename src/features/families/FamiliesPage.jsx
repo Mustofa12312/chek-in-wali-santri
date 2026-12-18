@@ -14,8 +14,12 @@ import {
 import { supabase } from '@/lib/supabase';
 import { Modal } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatRelation } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
+
+const PAGE_SIZE = 50;
 
 const EMPTY_FORM = {
   family_code: '',
@@ -33,6 +37,7 @@ export function FamiliesPage() {
   const [search, setSearch] = useState('');
   const [regionFilter, setRegionFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('active');
+  const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -48,20 +53,20 @@ export function FamiliesPage() {
   const fetchFamilies = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('families')
-        .select(`
-          *,
-          guardians(id, full_name, relation_to_family, phone, is_active, deleted_at,
-            student_guardians(students(id, nis, full_name, class_name))
-          ),
-          family_qr_codes(id, token, status, issued_at)
-        `)
-        .is('deleted_at', null)
-        .order('family_code', { ascending: true });
-
-      if (error) throw error;
-      setFamilies(data || []);
+      const data = await fetchAllPages(() =>
+        supabase
+          .from('families')
+          .select(`
+            *,
+            guardians(id, full_name, relation_to_family, phone, is_active, deleted_at,
+              student_guardians(students(id, nis, full_name, class_name))
+            ),
+            family_qr_codes(id, token, status, issued_at)
+          `)
+          .is('deleted_at', null)
+          .order('family_code', { ascending: true })
+      );
+      setFamilies(data);
     } catch (err) {
       toast.error('Gagal memuat data keluarga', err.message);
     } finally {
@@ -100,6 +105,8 @@ export function FamiliesPage() {
     }
     return true;
   });
+
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const openCreate = () => {
     setEditing(null);
@@ -326,7 +333,7 @@ export function FamiliesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filtered.map((fam) => {
+                {paged.map((fam) => {
                   const activeGuardians = (fam.guardians || []).filter((g) => !g.deleted_at);
                   const activeQr = (fam.family_qr_codes || []).find((q) => q.status === 'active');
                   return (
@@ -416,6 +423,7 @@ export function FamiliesPage() {
               </tbody>
             </table>
           </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       )}
 

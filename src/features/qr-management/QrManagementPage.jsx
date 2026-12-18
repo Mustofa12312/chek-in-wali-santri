@@ -13,13 +13,19 @@ import {
 import { supabase } from '@/lib/supabase';
 import { functionsApi } from '@/lib/axios';
 import { Modal } from '@/components/ui/Modal';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatDateTimeWIB } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
+
+const PAGE_SIZE = 50;
 
 export function QrManagementPage() {
   const [families, setFamilies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [bulkLoading, setBulkLoading] = useState(false);
 
   const [previewData, setPreviewData] = useState(null);
@@ -30,19 +36,19 @@ export function QrManagementPage() {
   const loadFamilies = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('families')
-        .select(`
-          id, family_code, head_name, region, group_name, is_active,
-          guardians(id, full_name, relation_to_family),
-          family_qr_codes(id, token, status, issued_at, revoked_at, revoked_reason)
-        `)
-        .is('deleted_at', null)
-        .eq('is_active', true)
-        .order('family_code', { ascending: true });
-
-      if (error) throw error;
-      setFamilies(data || []);
+      const data = await fetchAllPages(() =>
+        supabase
+          .from('families')
+          .select(`
+            id, family_code, head_name, region, group_name, is_active,
+            guardians(id, full_name, relation_to_family),
+            family_qr_codes(id, token, status, issued_at, revoked_at, revoked_reason)
+          `)
+          .is('deleted_at', null)
+          .eq('is_active', true)
+          .order('family_code', { ascending: true })
+      );
+      setFamilies(data);
     } catch (err) {
       toast.error('Gagal memuat data QR', err.message);
     } finally {
@@ -122,6 +128,8 @@ export function QrManagementPage() {
     );
   });
 
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
   const missingCount = families.filter(
     (f) => !(f.family_qr_codes || []).some((q) => q.status === 'active')
   ).length;
@@ -153,7 +161,10 @@ export function QrManagementPage() {
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Cari kode keluarga atau nama kepala keluarga..."
             className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs outline-none focus:border-emerald-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800"
           />
@@ -178,7 +189,7 @@ export function QrManagementPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filtered.map((fam) => {
+                {paged.map((fam) => {
                   const activeQr = (fam.family_qr_codes || []).find((q) => q.status === 'active');
                   const lastQr = activeQr || fam.family_qr_codes?.[0];
                   return (
@@ -254,6 +265,7 @@ export function QrManagementPage() {
               </tbody>
             </table>
           </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       )}
 

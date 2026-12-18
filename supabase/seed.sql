@@ -63,11 +63,13 @@ BEGIN
   -- 1. Seed Auth Users & Profiles
   INSERT INTO auth.users (
     id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
-    raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, recovery_token
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, recovery_token, email_change, email_change_token_new,
+    email_change_token_current, phone_change, phone_change_token, reauthentication_token
   ) VALUES
-    (v_super_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'superadmin@milad2abad.id', v_pw_hash, now(), '{"provider":"email","providers":["email"]}', '{"full_name":"KH. Abdullah Hakim (Super Admin)"}', now(), now(), '', ''),
-    (v_admin_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'adminacara@milad2abad.id', v_pw_hash, now(), '{"provider":"email","providers":["email"]}', '{"full_name":"Ust. Muhammad Ridwan (Admin Acara)"}', now(), now(), '', ''),
-    (v_op_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'operator@milad2abad.id', v_pw_hash, now(), '{"provider":"email","providers":["email"]}', '{"full_name":"Ahmad Zaki (Operator Pos 1)"}', now(), now(), '', '')
+    (v_super_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'superadmin@milad2abad.id', v_pw_hash, now(), '{"provider":"email","providers":["email"]}', '{"full_name":"KH. Abdullah Hakim (Super Admin)"}', now(), now(), '', '', '', '', '', '', '', ''),
+    (v_admin_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'adminacara@milad2abad.id', v_pw_hash, now(), '{"provider":"email","providers":["email"]}', '{"full_name":"Ust. Muhammad Ridwan (Admin Acara)"}', now(), now(), '', '', '', '', '', '', '', ''),
+    (v_op_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'operator@milad2abad.id', v_pw_hash, now(), '{"provider":"email","providers":["email"]}', '{"full_name":"Ahmad Zaki (Operator Pos 1)"}', now(), now(), '', '', '', '', '', '', '', '')
   ON CONFLICT (id) DO NOTHING;
 
   INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)

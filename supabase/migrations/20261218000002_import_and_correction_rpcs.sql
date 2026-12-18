@@ -11,7 +11,7 @@ CREATE OR REPLACE FUNCTION public.import_guardians_batch(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_role TEXT;
@@ -223,7 +223,7 @@ CREATE OR REPLACE FUNCTION public.generate_missing_family_qrs()
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_role TEXT;
@@ -268,7 +268,7 @@ CREATE OR REPLACE FUNCTION public.correct_attendance_record(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_role TEXT;

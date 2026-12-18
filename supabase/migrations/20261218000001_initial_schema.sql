@@ -298,7 +298,7 @@ CREATE OR REPLACE FUNCTION public.auto_enroll_guardians_for_event()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 BEGIN
   INSERT INTO public.event_guardians (event_id, guardian_id, is_eligible)
@@ -324,7 +324,7 @@ CREATE OR REPLACE FUNCTION public.auto_enroll_guardian_into_events()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 BEGIN
   IF NEW.is_active = true AND NEW.deleted_at IS NULL THEN
@@ -351,7 +351,7 @@ RETURNS TEXT
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
   SELECT r.code
   FROM public.profiles p
@@ -366,7 +366,7 @@ RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
   SELECT COALESCE(public.get_my_role_code() = 'super_admin', false);
 $$;
@@ -376,7 +376,7 @@ RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
   SELECT
     public.is_super_admin()
@@ -401,7 +401,7 @@ CREATE OR REPLACE FUNCTION public.write_audit_log(
 RETURNS UUID
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_id UUID;
@@ -589,7 +589,7 @@ CREATE OR REPLACE FUNCTION public.generate_family_qr_token(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_role TEXT;
@@ -647,7 +647,7 @@ CREATE OR REPLACE FUNCTION public.revoke_family_qr_token(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_role TEXT;
@@ -694,7 +694,7 @@ CREATE OR REPLACE FUNCTION public.verify_family_qr(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_role TEXT;
@@ -836,7 +836,7 @@ CREATE OR REPLACE FUNCTION public.perform_guardian_checkin(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_role TEXT;
@@ -1042,7 +1042,7 @@ CREATE OR REPLACE FUNCTION public.merge_duplicate_families(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_role TEXT;
@@ -1097,7 +1097,7 @@ CREATE OR REPLACE FUNCTION public.get_event_dashboard_stats(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_role TEXT;

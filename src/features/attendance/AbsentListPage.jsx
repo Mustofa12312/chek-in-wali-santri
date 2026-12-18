@@ -3,8 +3,12 @@ import * as XLSX from 'xlsx';
 import { UserX, Search, Download, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatRelation, formatNumber } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
+
+const PAGE_SIZE = 50;
 
 export function AbsentListPage() {
   const [events, setEvents] = useState([]);
@@ -13,6 +17,7 @@ export function AbsentListPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [regionFilter, setRegionFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     supabase
@@ -33,29 +38,30 @@ export function AbsentListPage() {
     }
     setLoading(true);
     try {
-      const [{ data: eligible, error: egErr }, { data: present, error: pErr }] = await Promise.all([
-        supabase
-          .from('event_guardians')
-          .select(`
-            guardian_id,
-            guardians!inner(
-              id, full_name, relation_to_family, phone, is_active, deleted_at,
-              families!inner(id, family_code, head_name, region, group_name)
-            )
-          `)
-          .eq('event_id', selectedEventId)
-          .eq('is_eligible', true),
-        supabase
-          .from('attendance')
-          .select('guardian_id')
-          .eq('event_id', selectedEventId)
-          .neq('status', 'cancelled'),
+      const [eligible, present] = await Promise.all([
+        fetchAllPages(() =>
+          supabase
+            .from('event_guardians')
+            .select(`
+              guardian_id,
+              guardians!inner(
+                id, full_name, relation_to_family, phone, is_active, deleted_at,
+                families!inner(id, family_code, head_name, region, group_name)
+              )
+            `)
+            .eq('event_id', selectedEventId)
+            .eq('is_eligible', true)
+        ),
+        fetchAllPages(() =>
+          supabase
+            .from('attendance')
+            .select('guardian_id')
+            .eq('event_id', selectedEventId)
+            .neq('status', 'cancelled')
+        ),
       ]);
 
-      if (egErr) throw egErr;
-      if (pErr) throw pErr;
-
-      const presentSet = new Set((present || []).map((p) => p.guardian_id));
+      const presentSet = new Set(present.map((p) => p.guardian_id));
       const list = (eligible || [])
         .filter((e) => e.guardians?.is_active && !e.guardians?.deleted_at && !presentSet.has(e.guardian_id))
         .map((e) => ({
@@ -95,6 +101,8 @@ export function AbsentListPage() {
     }
     return true;
   });
+
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const exportQuickExcel = () => {
     const ws = XLSX.utils.json_to_sheet(
@@ -200,7 +208,7 @@ export function AbsentListPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filtered.map((r) => (
+                {paged.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-4 py-3 font-mono font-semibold text-emerald-700 dark:text-emerald-400">
                       {r.family_code}
@@ -219,6 +227,7 @@ export function AbsentListPage() {
               </tbody>
             </table>
           </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       )}
     </div>

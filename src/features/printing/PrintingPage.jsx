@@ -12,6 +12,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import { toast } from '@/stores/toastStore';
 import { formatDateWIB, formatRelation } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
 
 export function PrintingPage() {
   const [families, setFamilies] = useState([]);
@@ -33,23 +34,24 @@ export function PrintingPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ data: fData, error: fErr }, { data: eData, error: eErr }] = await Promise.all([
-        supabase
-          .from('families')
-          .select(`
-            id, family_code, head_name, region, group_name, address,
-            guardians(id, full_name, relation_to_family, is_active),
-            family_qr_codes(id, token, status)
-          `)
-          .is('deleted_at', null)
-          .eq('is_active', true)
-          .order('family_code', { ascending: true }),
+      const [fData, { data: eData, error: eErr }] = await Promise.all([
+        fetchAllPages(() =>
+          supabase
+            .from('families')
+            .select(`
+              id, family_code, head_name, region, group_name, address,
+              guardians(id, full_name, relation_to_family, is_active),
+              family_qr_codes(id, token, status)
+            `)
+            .is('deleted_at', null)
+            .eq('is_active', true)
+            .order('family_code', { ascending: true })
+        ),
         supabase
           .from('events')
           .select('*')
           .order('start_date', { ascending: true }),
       ]);
-      if (fErr) throw fErr;
       if (eErr) throw eErr;
 
       const validFamilies = (fData || []).filter((f) =>

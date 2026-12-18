@@ -56,8 +56,9 @@ async function main() {
     console.log(`   OK: ${path} -> "${heading}"`);
   }
 
-  // Test QR modal preview on /qr-management
+  // Test QR modal preview on /qr-management (searching across 2,500+ families!)
   await page.goto(`${BASE_URL}/qr-management`, { waitUntil: 'networkidle' });
+  await page.fill('input[placeholder*="Cari kode keluarga"]', 'Ahmad Fauzi');
   await page.waitForSelector('text=Keluarga Ahmad Fauzi');
   await page.click('button:has-text("Lihat QR") >> nth=0');
   await page.waitForSelector('img[alt="QR Keluarga"]', { timeout: 5000 });

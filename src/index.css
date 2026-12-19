@@ -7,13 +7,12 @@
   --font-serif-islamic: "Amiri", Georgia, serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-  --color-emerald-deep: #064e3b;
-  --color-emerald-royal: #047857;
-  --color-gold-50: #fefce8;
-  --color-gold-100: #fef3c7;
-  --color-gold-400: #e5b842;
-  --color-gold-500: #ca8a04;
-  --color-gold-600: #a16207;
+  --color-emerald-deep: #0b4d36;
+  --color-emerald-darker: #083a28;
+  --color-gold-cta: #d99b00;
+  --color-gold-bright: #f5b700;
+  --color-canvas-warm: #f7f8f6;
+  --color-border-hairline: #e5e9e7;
 }
 
 @layer base {
@@ -21,19 +20,32 @@
     font-family: var(--font-sans);
     scroll-behavior: smooth;
   }
+
+  body {
+    background-color: #f7f8f6;
+    color: #0f172a;
+  }
+
+  .dark body {
+    background-color: #020617;
+    color: #f1f5f9;
+  }
 }
 
-/* Subtle Islamic geometric motif for hero headers and cards */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle low-opacity Islamic geometric motif for brand accents */
 .islamic-pattern {
-  background-color: #064e3b;
-  background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23d4af37' stroke-width='0.8' stroke-opacity='0.14'%3E%3Cpath d='M30 0L37.5 22.5L60 30L37.5 37.5L30 60L22.5 37.5L0 30L22.5 22.5Z'/%3E%3Ccircle cx='30' cy='30' r='10'/%3E%3C/g%3E%3C/svg%3E");
+  background-color: #0b4d36;
+  background-image: url("data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 64 64' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23f5b700' stroke-width='0.75' stroke-opacity='0.08'%3E%3Cpath d='M32 2L39.5 24.5L62 32L39.5 39.5L32 62L24.5 39.5L2 32L24.5 24.5Z'/%3E%3Ccircle cx='32' cy='32' r='11'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 .dark .islamic-pattern {
-  background-color: #022c22;
+  background-color: #06281c;
 }
 
-/* Print utilities for ID Cards & Invitations */
 @media print {
   body {
     background: #ffffff !important;

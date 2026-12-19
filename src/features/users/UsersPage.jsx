@@ -131,6 +131,13 @@ export function UsersPage() {
         is_active: true,
       });
       if (error) throw error;
+      await supabase.rpc('write_audit_log', {
+        p_action: 'ASSIGN_USER_EVENT',
+        p_entity_type: 'user_event_assignments',
+        p_entity_id: assignUser.id,
+        p_summary: `Menugaskan ${assignUser.full_name} ke acara (${assignLocationId ? 'pos tertentu' : 'semua pos'})`,
+        p_metadata: { user_id: assignUser.id, event_id: assignEventId, location_id: assignLocationId || null },
+      });
       toast.success('Penugasan ditambahkan', assignUser.full_name);
       await loadData();
       setAssignUser(null);
@@ -143,6 +150,13 @@ export function UsersPage() {
     try {
       const { error } = await supabase.from('user_event_assignments').delete().eq('id', id);
       if (error) throw error;
+      await supabase.rpc('write_audit_log', {
+        p_action: 'REMOVE_USER_ASSIGNMENT',
+        p_entity_type: 'user_event_assignments',
+        p_entity_id: id,
+        p_summary: `Menghapus penugasan petugas ${assignUser?.full_name || ''}`,
+        p_metadata: { assignment_id: id, user_id: assignUser?.id },
+      });
       toast.success('Penugasan dihapus');
       await loadData();
       setAssignUser(null);

@@ -1,19 +1,19 @@
-import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
+import { optionsResponse, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { createAdminClient, requireAuthenticatedUser } from '../_shared/supabase.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return optionsResponse(req);
   }
   if (req.method !== 'POST') {
-    return errorResponse('Method not allowed', 405);
+    return errorResponse('Method not allowed', 405, 'METHOD_NOT_ALLOWED', req);
   }
 
   try {
     const auth = await requireAuthenticatedUser(req);
-    if ('error' in auth) return errorResponse(auth.error, auth.status, 'UNAUTHORIZED');
+    if ('error' in auth) return errorResponse(auth.error, auth.status, 'UNAUTHORIZED', req);
     if (auth.roleCode !== 'super_admin') {
-      return errorResponse('Hanya Super Admin yang berwenang mengelola akun pengguna', 403, 'FORBIDDEN');
+      return errorResponse('Hanya Super Admin yang berwenang mengelola akun pengguna', 403, 'FORBIDDEN', req);
     }
 
     const admin = createAdminClient();
@@ -23,7 +23,7 @@ Deno.serve(async (req) => {
     if (action === 'create') {
       const { email, password, full_name, phone, role_code } = body;
       if (!email || !password || !full_name || !role_code) {
-        return errorResponse('Email, password, nama lengkap, dan role wajib diisi', 400, 'MISSING_PARAMS');
+        return errorResponse('Email, password, nama lengkap, dan role wajib diisi', 400, 'MISSING_PARAMS', req);
       }
 
       const { data: roleRow, error: roleErr } = await admin
@@ -31,7 +31,7 @@ Deno.serve(async (req) => {
         .select('id, code')
         .eq('code', role_code)
         .single();
-      if (roleErr || !roleRow) return errorResponse('Role tidak valid', 400, 'INVALID_ROLE');
+      if (roleErr || !roleRow) return errorResponse('Role tidak valid', 400, 'INVALID_ROLE', req);
 
       const { data: created, error: createErr } = await admin.auth.admin.createUser({
         email: String(email).trim().toLowerCase(),
@@ -41,7 +41,7 @@ Deno.serve(async (req) => {
       });
 
       if (createErr || !created.user) {
-        return errorResponse(createErr?.message || 'Gagal membuat akun auth', 400, 'AUTH_CREATE_FAILED');
+        return errorResponse(createErr?.message || 'Gagal membuat akun auth', 400, 'AUTH_CREATE_FAILED', req);
       }
 
       const { data: profile, error: profErr } = await admin
@@ -59,7 +59,7 @@ Deno.serve(async (req) => {
 
       if (profErr) {
         await admin.auth.admin.deleteUser(created.user.id);
-        return errorResponse(profErr.message, 400, 'PROFILE_CREATE_FAILED');
+        return errorResponse(profErr.message, 400, 'PROFILE_CREATE_FAILED', req);
       }
 
       await auth.userClient.rpc('write_audit_log', {
@@ -70,12 +70,12 @@ Deno.serve(async (req) => {
         p_metadata: { email: profile.email, role: roleRow.code },
       });
 
-      return jsonResponse({ ok: true, profile });
+      return jsonResponse({ ok: true, profile }, 200, req);
     }
 
     if (action === 'update') {
       const { user_id, full_name, phone, role_code, is_active, new_password } = body;
-      if (!user_id) return errorResponse('Parameter user_id wajib diisi', 400, 'MISSING_PARAMS');
+      if (!user_id) return errorResponse('Parameter user_id wajib diisi', 400, 'MISSING_PARAMS', req);
 
       const patch: Record<string, unknown> = {};
       if (full_name !== undefined) patch.full_name = String(full_name).trim();
@@ -83,7 +83,7 @@ Deno.serve(async (req) => {
       if (is_active !== undefined) patch.is_active = Boolean(is_active);
       if (role_code) {
         const { data: roleRow } = await admin.from('roles').select('id').eq('code', role_code).single();
-        if (!roleRow) return errorResponse('Role tidak valid', 400, 'INVALID_ROLE');
+        if (!roleRow) return errorResponse('Role tidak valid', 400, 'INVALID_ROLE', req);
         patch.role_id = roleRow.id;
       }
 
@@ -91,7 +91,7 @@ Deno.serve(async (req) => {
         const { error: pwErr } = await admin.auth.admin.updateUserById(user_id, {
           password: String(new_password),
         });
-        if (pwErr) return errorResponse(pwErr.message, 400, 'PASSWORD_UPDATE_FAILED');
+        if (pwErr) return errorResponse(pwErr.message, 400, 'PASSWORD_UPDATE_FAILED', req);
       }
 
       const { data: profile, error: updErr } = await admin
@@ -101,7 +101,7 @@ Deno.serve(async (req) => {
         .select('*, roles(id, code, name)')
         .single();
 
-      if (updErr) return errorResponse(updErr.message, 400, 'PROFILE_UPDATE_FAILED');
+      if (updErr) return errorResponse(updErr.message, 400, 'PROFILE_UPDATE_FAILED', req);
 
       await auth.userClient.rpc('write_audit_log', {
         p_action: 'UPDATE_USER',
@@ -111,11 +111,11 @@ Deno.serve(async (req) => {
         p_metadata: patch,
       });
 
-      return jsonResponse({ ok: true, profile });
+      return jsonResponse({ ok: true, profile }, 200, req);
     }
 
-    return errorResponse('Action tidak dikenal', 400, 'INVALID_ACTION');
+    return errorResponse('Action tidak dikenal', 400, 'INVALID_ACTION', req);
   } catch (err) {
-    return errorResponse((err as Error).message || 'Gagal mengelola user', 500, 'INTERNAL_ERROR');
+    return errorResponse((err as Error).message || 'Gagal mengelola user', 500, 'INTERNAL_ERROR', req);
   }
 });

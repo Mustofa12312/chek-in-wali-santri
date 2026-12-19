@@ -222,6 +222,13 @@ export function EventsPage() {
         })
         .eq('id', row.id);
       if (error) throw error;
+      await supabase.rpc('write_audit_log', {
+        p_action: next ? 'ENABLE_EVENT_GUARDIAN' : 'EXCLUDE_EVENT_GUARDIAN',
+        p_entity_type: 'event_guardians',
+        p_entity_id: row.id,
+        p_summary: `${next ? 'Mengikutsertakan' : 'Mengecualikan'} wali ${row.guardians?.full_name || ''} pada acara ${eligEvent?.code || ''}`,
+        p_metadata: { event_id: eligEvent?.id, guardian_id: row.guardians?.id, is_eligible: next },
+      });
       setEligList((prev) =>
         prev.map((item) => (item.id === row.id ? { ...item, is_eligible: next } : item))
       );

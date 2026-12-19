@@ -13,10 +13,13 @@ import {
 import { supabase } from '@/lib/supabase';
 import { functionsApi } from '@/lib/axios';
 import { Modal } from '@/components/ui/Modal';
+import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatDateTimeWIB, formatNumber } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
 
 const BATCH_SIZE = 500;
+const ERROR_PAGE_SIZE = 50;
 
 const TEMPLATE_SAMPLE = [
   {
@@ -96,13 +99,15 @@ export function ImportsPage() {
   const [progress, setProgress] = useState({ current: 0, total: 0, success: 0, errors: 0 });
   const [jobs, setJobs] = useState([]);
   const [selectedJobErrors, setSelectedJobErrors] = useState(null);
+  const [errorPage, setErrorPage] = useState(1);
 
   const loadJobs = useCallback(async () => {
-    const { data } = await supabase
-      .from('import_jobs')
-      .select('*, profiles:created_by(full_name)')
-      .order('created_at', { ascending: false })
-      .limit(20);
+    const data = await fetchAllPages(() =>
+      supabase
+        .from('import_jobs')
+        .select('*, profiles:created_by(full_name)')
+        .order('created_at', { ascending: false })
+    ).catch(() => []);
     setJobs(data || []);
   }, []);
 
@@ -211,17 +216,36 @@ export function ImportsPage() {
   };
 
   const inspectErrors = async (job) => {
-    const { data, error } = await supabase
-      .from('import_errors')
-      .select('*')
-      .eq('import_job_id', job.id)
-      .order('row_number', { ascending: true })
-      .limit(200);
-    if (error) {
+    try {
+      const data = await fetchAllPages(() =>
+        supabase
+          .from('import_errors')
+          .select('*')
+          .eq('import_job_id', job.id)
+          .order('row_number', { ascending: true })
+      );
+      setErrorPage(1);
+      setSelectedJobErrors({ job, errors: data });
+    } catch (error) {
       toast.error('Gagal memuat log error', error.message);
-      return;
     }
-    setSelectedJobErrors({ job, errors: data || [] });
+  };
+
+  const downloadImportErrorsExcel = () => {
+    if (!selectedJobErrors?.errors?.length) return;
+    const rows = selectedJobErrors.errors.map((e) => ({
+      Baris: e.row_number,
+      Kolom: e.column_name,
+      Pesan_Kesalahan: e.error_message,
+      Kode_Keluarga: e.raw_data?.family_code || '',
+      Nama_Wali: e.raw_data?.guardian_name || '',
+      Hubungan: e.raw_data?.relation_to_family || '',
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Error_Import');
+    XLSX.writeFile(wb, `Error_${selectedJobErrors.job.file_name || 'import'}.xlsx`);
+    toast.success('File error diunduh', `${rows.length} baris kesalahan.`);
   };
 
   return (
@@ -424,25 +448,48 @@ export function ImportsPage() {
         maxWidth="max-w-2xl"
       >
         {selectedJobErrors && (
-          <div className="max-h-96 overflow-auto text-xs">
-            <table className="w-full text-left">
-              <thead className="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase dark:bg-slate-800">
-                <tr>
-                  <th className="px-3 py-2">Baris</th>
-                  <th className="px-3 py-2">Kolom</th>
-                  <th className="px-3 py-2">Pesan Kesalahan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {selectedJobErrors.errors.map((err) => (
-                  <tr key={err.id}>
-                    <td className="px-3 py-2 font-mono">{err.row_number}</td>
-                    <td className="px-3 py-2 font-mono text-amber-700">{err.column_name}</td>
-                    <td className="px-3 py-2 text-rose-600">{err.error_message}</td>
+          <div className="space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <p className="text-slate-500">
+                Total {formatNumber(selectedJobErrors.errors.length)} baris bermasalah tercatat.
+              </p>
+              <button
+                type="button"
+                onClick={downloadImportErrorsExcel}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-900"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Unduh Error (.xlsx)
+              </button>
+            </div>
+            <div className="max-h-80 overflow-auto rounded-xl border border-slate-100 dark:border-slate-800">
+              <table className="w-full text-left">
+                <thead className="sticky top-0 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase dark:bg-slate-800">
+                  <tr>
+                    <th className="px-3 py-2">Baris</th>
+                    <th className="px-3 py-2">Kolom</th>
+                    <th className="px-3 py-2">Pesan Kesalahan</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {selectedJobErrors.errors
+                    .slice((errorPage - 1) * ERROR_PAGE_SIZE, errorPage * ERROR_PAGE_SIZE)
+                    .map((err) => (
+                      <tr key={err.id}>
+                        <td className="px-3 py-2 font-mono">{err.row_number}</td>
+                        <td className="px-3 py-2 font-mono text-amber-700">{err.column_name}</td>
+                        <td className="px-3 py-2 text-rose-600">{err.error_message}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={errorPage}
+              pageSize={ERROR_PAGE_SIZE}
+              total={selectedJobErrors.errors.length}
+              onPageChange={setErrorPage}
+            />
           </div>
         )}
       </Modal>

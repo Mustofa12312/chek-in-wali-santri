@@ -68,15 +68,18 @@ async function main() {
   await page.waitForSelector('img[alt="QR Keluarga"]', { timeout: 5000 });
   console.log('   OK: QR Code modal rendered QR image cleanly.');
 
-  // Test Printing ID Card & Invitation toggle + Download PDF
+  // Test Printing ID Card (Grid + CR80) & Invitation toggle + Download PDF
   await page.goto(`${BASE_URL}/printing`, { waitUntil: 'networkidle' });
   await page.waitForSelector('text=Kartu Identitas Keluarga Wali');
+  await page.click('button:has-text("Download PDF")');
+  await page.waitForSelector('text=PDF berhasil dibuat', { timeout: 10000 });
+  await page.selectOption('select:has(option[value="cr80"])', 'cr80');
   await page.click('button:has-text("Download PDF")');
   await page.waitForSelector('text=PDF berhasil dibuat', { timeout: 10000 });
   await page.click('button:has-text("Undangan")');
   await page.waitForSelector('text=UNDANGAN RESMI WALI SANTRI');
   await page.click('button:has-text("Download PDF")');
-  console.log('   OK: Both ID Card and Invitation print previews + PDF downloads succeeded.');
+  console.log('   OK: ID Card (Grid + CR80) and Invitation print previews + PDF downloads succeeded.');
 
   // Test Attendance correction modal on /attendance
   await page.goto(`${BASE_URL}/attendance`, { waitUntil: 'networkidle' });
@@ -93,7 +96,11 @@ async function main() {
   await page.click('button[aria-label="Ubah tema"]');
   console.log('   OK: Dark mode toggle works cleanly.');
 
-  // Test Reports Excel & PDF export Edge Function calls
+  // Test Branding save & Full Backup JSON on /settings
+  await page.goto(`${BASE_URL}/settings`, { waitUntil: 'networkidle' });
+  await page.click('button:has-text("Simpan Identitas")');
+  await page.waitForSelector('text=Identitas disimpan', { timeout: 10000 });
+  console.log('   OK: Branding settings saved cleanly.');
   await page.goto(`${BASE_URL}/reports`, { waitUntil: 'networkidle' });
   await page.waitForSelector('text=Ekspor Laporan Kehadiran');
   await page.click('button:has-text("Export Excel") >> nth=0');

@@ -122,7 +122,7 @@ async function main() {
   assert.equal(totalDup, 1, 'Exactly ONE concurrent request must detect ALREADY_CHECKED_IN');
   console.log(`   OK: Concurrent check-in safe in ${checkinMs.toFixed(1)}ms (1 inserted, 1 rejected as duplicate).`);
 
-  console.log('5. Testing Multi-Event Separation with same Family QR (M2A-HAUL)...');
+  // Multi-event check-in separation
   const haulCheckin = await callFunction(opToken, 'checkin', {
     event_id: evHaul.id,
     location_id: locMasjid.id,
@@ -132,6 +132,32 @@ async function main() {
   });
   assert.equal(haulCheckin.data.summary?.checked_in, 1, 'Same guardian can check in independently on second event');
   console.log('   OK: Multi-event attendance separated cleanly.');
+
+  console.log('5b. Testing Cancel + Re-Check-In Flow...');
+  const attIdToCancel = haulCheckin.data.results[0].attendance_id;
+  const { error: cancelErr } = await superClient.rpc('correct_attendance_record', {
+    p_attendance_id: attIdToCancel,
+    p_new_status: 'cancelled',
+    p_reason: 'Uji batal lalu scan ulang',
+  });
+  assert.ifError(cancelErr);
+
+  const reVerify = await callFunction(opToken, 'verify-family-qr', {
+    token: demoToken,
+    event_id: evHaul.id,
+  });
+  const sitiAfterCancel = reVerify.data.guardians.find((g) => g.id === siti.id);
+  assert.equal(sitiAfterCancel.already_checked_in, false, 'Cancelled guardian must show unchecked');
+
+  const reCheckin = await callFunction(opToken, 'checkin', {
+    event_id: evHaul.id,
+    location_id: locMasjid.id,
+    token: demoToken,
+    guardian_ids: [siti.id],
+    method: 'camera',
+  });
+  assert.equal(reCheckin.data.summary?.checked_in, 1, 'Re-check-in after cancel must succeed');
+  console.log('   OK: Cancel + Re-Check-In succeeded atomically.');
 
   console.log('6. Testing Invalid & Revoked QR rejection...');
   const badVerify = await callFunction(opToken, 'verify-family-qr', {
@@ -235,6 +261,52 @@ async function main() {
     expAbsentRes.data.rows.length >= 5000,
     `Export absent must return >1000 rows without PostgREST truncation (got ${expAbsentRes.data.rows.length})`
   );
+
+  // Verify 0-scan active locations appear in dashboard stats
+  assert.ok(
+    dashStats.by_location.some((l) => l.total_checkins === 0),
+    'Active check-in locations with 0 check-ins must appear in dashboard stats'
+  );
+
+  console.log('9. Testing 20 Concurrent Operator Check-ins & p95 latency...');
+  const { data: testFamilies } = await superClient
+    .from('families')
+    .select('id, family_qr_codes(token, status), guardians(id)')
+    .like('family_code', 'IMP-%')
+    .limit(10);
+
+  const latencies = [];
+  const concurrentJobs = [];
+  for (const tf of testFamilies) {
+    const qrToken = tf.family_qr_codes.find((q) => q.status === 'active')?.token;
+    const gid = tf.guardians[0]?.id;
+    // Fire TWO simultaneous requests for each of the 10 families = 20 concurrent scans!
+    for (let k = 0; k < 2; k++) {
+      concurrentJobs.push(
+        (async () => {
+          const ts = performance.now();
+          const res = await callFunction(opToken, 'checkin', {
+            event_id: evOpen.id,
+            location_id: locMain.id,
+            token: qrToken,
+            guardian_ids: [gid],
+            method: k === 0 ? 'camera' : 'usb_scanner',
+          });
+          latencies.push(performance.now() - ts);
+          return res;
+        })()
+      );
+    }
+  }
+  const loadResults = await Promise.all(concurrentJobs);
+  const totalOkLoad = loadResults.reduce((acc, r) => acc + (r.data.summary?.checked_in || 0), 0);
+  const totalDupLoad = loadResults.reduce((acc, r) => acc + (r.data.summary?.already_checked_in || 0), 0);
+  assert.equal(totalOkLoad, 10, 'Exactly 10 unique guardians checked in across 20 concurrent requests');
+  assert.equal(totalDupLoad, 10, 'Exactly 10 duplicate concurrent scans rejected');
+  latencies.sort((a, b) => a - b);
+  const p95 = latencies[Math.floor(latencies.length * 0.95)];
+  assert.ok(p95 < 2000, `p95 latency (${p95.toFixed(1)}ms) must be < 2000ms`);
+  console.log(`   OK: 20 concurrent scans passed (10 inserted, 10 deduped, p95=${p95.toFixed(1)}ms).`);
 
   console.log('\nALL PRD BACKEND ACCEPTANCE CHECKS PASSED!');
   console.log({

@@ -1,19 +1,19 @@
-import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
+import { optionsResponse, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { requireAuthenticatedUser } from '../_shared/supabase.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return optionsResponse(req);
   }
   if (req.method !== 'POST') {
-    return errorResponse('Method not allowed', 405);
+    return errorResponse('Method not allowed', 405, 'METHOD_NOT_ALLOWED', req);
   }
 
   try {
     const auth = await requireAuthenticatedUser(req);
-    if ('error' in auth) return errorResponse(auth.error, auth.status, 'UNAUTHORIZED');
+    if ('error' in auth) return errorResponse(auth.error, auth.status, 'UNAUTHORIZED', req);
     if (auth.roleCode !== 'super_admin') {
-      return errorResponse('Hanya Super Admin yang berwenang melakukan import data', 403, 'FORBIDDEN');
+      return errorResponse('Hanya Super Admin yang berwenang melakukan import data', 403, 'FORBIDDEN', req);
     }
 
     const { action, job_id, file_name, total_rows, rows, row_offset = 0 } = await req.json();
@@ -31,25 +31,25 @@ Deno.serve(async (req) => {
         .select('*')
         .single();
 
-      if (error) return errorResponse(error.message, 400, 'DB_ERROR');
-      return jsonResponse({ ok: true, job });
+      if (error) return errorResponse(error.message, 400, 'DB_ERROR', req);
+      return jsonResponse({ ok: true, job }, 200, req);
     }
 
     if (action === 'batch') {
       if (!job_id || !Array.isArray(rows)) {
-        return errorResponse('Parameter job_id dan rows wajib diisi', 400, 'MISSING_PARAMS');
+        return errorResponse('Parameter job_id dan rows wajib diisi', 400, 'MISSING_PARAMS', req);
       }
       const { data, error } = await auth.userClient.rpc('import_guardians_batch', {
         p_job_id: job_id,
         p_rows: rows,
         p_row_offset: Number(row_offset || 0),
       });
-      if (error) return errorResponse(error.message, 400, 'RPC_ERROR');
-      return jsonResponse({ ok: true, ...data });
+      if (error) return errorResponse(error.message, 400, 'RPC_ERROR', req);
+      return jsonResponse({ ok: true, ...data }, 200, req);
     }
 
     if (action === 'finish') {
-      if (!job_id) return errorResponse('Parameter job_id wajib diisi', 400, 'MISSING_PARAMS');
+      if (!job_id) return errorResponse('Parameter job_id wajib diisi', 400, 'MISSING_PARAMS', req);
       const { data: job, error } = await auth.userClient
         .from('import_jobs')
         .update({
@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
         .select('*')
         .single();
 
-      if (error) return errorResponse(error.message, 400, 'DB_ERROR');
+      if (error) return errorResponse(error.message, 400, 'DB_ERROR', req);
 
       await auth.userClient.rpc('write_audit_log', {
         p_action: 'IMPORT_GUARDIANS',
@@ -70,11 +70,11 @@ Deno.serve(async (req) => {
         p_metadata: job,
       });
 
-      return jsonResponse({ ok: true, job });
+      return jsonResponse({ ok: true, job }, 200, req);
     }
 
-    return errorResponse('Action tidak valid (start | batch | finish)', 400, 'INVALID_ACTION');
+    return errorResponse('Action tidak valid (start | batch | finish)', 400, 'INVALID_ACTION', req);
   } catch (err) {
-    return errorResponse((err as Error).message || 'Gagal memproses import', 500, 'INTERNAL_ERROR');
+    return errorResponse((err as Error).message || 'Gagal memproses import', 500, 'INTERNAL_ERROR', req);
   }
 });

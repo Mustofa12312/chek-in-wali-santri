@@ -1,17 +1,17 @@
-import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
+import { optionsResponse, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { requireAuthenticatedUser } from '../_shared/supabase.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return optionsResponse(req);
   }
   if (req.method !== 'POST') {
-    return errorResponse('Method not allowed', 405);
+    return errorResponse('Method not allowed', 405, 'METHOD_NOT_ALLOWED', req);
   }
 
   try {
     const auth = await requireAuthenticatedUser(req);
-    if ('error' in auth) return errorResponse(auth.error, auth.status, 'UNAUTHORIZED');
+    if ('error' in auth) return errorResponse(auth.error, auth.status, 'UNAUTHORIZED', req);
 
     const {
       event_id,
@@ -24,7 +24,7 @@ Deno.serve(async (req) => {
     } = await req.json();
 
     if (!event_id || !location_id || !token || !Array.isArray(guardian_ids) || guardian_ids.length === 0) {
-      return errorResponse('Data check-in tidak lengkap (acara, pos, token, dan wali wajib diisi)', 400, 'MISSING_PARAMS');
+      return errorResponse('Data check-in tidak lengkap (acara, pos, token, dan wali wajib diisi)', 400, 'MISSING_PARAMS', req);
     }
 
     const { data, error } = await auth.userClient.rpc('perform_guardian_checkin', {
@@ -37,13 +37,13 @@ Deno.serve(async (req) => {
       p_override_reason: override_reason,
     });
 
-    if (error) return errorResponse(error.message, 400, 'RPC_ERROR');
+    if (error) return errorResponse(error.message, 400, 'RPC_ERROR', req);
     if (data && data.ok === false) {
-      return jsonResponse(data, 422);
+      return jsonResponse(data, 422, req);
     }
 
-    return jsonResponse(data);
+    return jsonResponse(data, 200, req);
   } catch (err) {
-    return errorResponse((err as Error).message || 'Gagal melakukan check-in', 500, 'INTERNAL_ERROR');
+    return errorResponse((err as Error).message || 'Gagal melakukan check-in', 500, 'INTERNAL_ERROR', req);
   }
 });

@@ -1,24 +1,24 @@
-import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
+import { optionsResponse, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { fetchAllPages, requireAuthenticatedUser } from '../_shared/supabase.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return optionsResponse(req);
   }
   if (req.method !== 'POST') {
-    return errorResponse('Method not allowed', 405);
+    return errorResponse('Method not allowed', 405, 'METHOD_NOT_ALLOWED', req);
   }
 
   try {
     const auth = await requireAuthenticatedUser(req);
-    if ('error' in auth) return errorResponse(auth.error, auth.status, 'UNAUTHORIZED');
+    if ('error' in auth) return errorResponse(auth.error, auth.status, 'UNAUTHORIZED', req);
     if (!['super_admin', 'event_admin'].includes(auth.roleCode)) {
-      return errorResponse('Tidak memiliki akses export laporan', 403, 'FORBIDDEN');
+      return errorResponse('Tidak memiliki akses export laporan', 403, 'FORBIDDEN', req);
     }
 
     const { event_id, report_type = 'attendance' } = await req.json();
     if (!event_id) {
-      return errorResponse('Parameter event_id wajib diisi', 400, 'MISSING_PARAMS');
+      return errorResponse('Parameter event_id wajib diisi', 400, 'MISSING_PARAMS', req);
     }
 
     const { data: event, error: evErr } = await auth.userClient
@@ -28,7 +28,7 @@ Deno.serve(async (req) => {
       .single();
 
     if (evErr || !event) {
-      return errorResponse('Acara tidak ditemukan atau akses ditolak', 404, 'EVENT_NOT_FOUND');
+      return errorResponse('Acara tidak ditemukan atau akses ditolak', 404, 'EVENT_NOT_FOUND', req);
     }
 
     if (report_type === 'absent') {
@@ -82,7 +82,7 @@ Deno.serve(async (req) => {
         p_metadata: { count: absentList.length },
       });
 
-      return jsonResponse({ ok: true, event, report_type, rows: absentList });
+      return jsonResponse({ ok: true, event, report_type, rows: absentList }, 200, req);
     }
 
     const attendanceRows = await fetchAllPages(() =>
@@ -122,8 +122,8 @@ Deno.serve(async (req) => {
       p_metadata: { count: rows.length },
     });
 
-    return jsonResponse({ ok: true, event, report_type, rows });
+    return jsonResponse({ ok: true, event, report_type, rows }, 200, req);
   } catch (err) {
-    return errorResponse((err as Error).message || 'Gagal mengekspor laporan', 500, 'INTERNAL_ERROR');
+    return errorResponse((err as Error).message || 'Gagal mengekspor laporan', 500, 'INTERNAL_ERROR', req);
   }
 });

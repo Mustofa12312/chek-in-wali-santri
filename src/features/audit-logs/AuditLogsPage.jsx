@@ -2,26 +2,37 @@ import { useEffect, useState } from 'react';
 import { History, Search, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Pagination } from '@/components/ui/Pagination';
 import { formatDateTimeWIB } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
+
+const PAGE_SIZE = 50;
 
 export function AuditLogsPage() {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [actionFilter, setActionFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
-    supabase
-      .from('audit_logs')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(200)
-      .then(({ data }) => {
-        setLogs(data || []);
+    fetchAllPages(() =>
+      supabase
+        .from('audit_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+    )
+      .then((data) => {
+        setLogs(data);
         setLoading(false);
-      });
+      })
+      .catch(() => setLoading(false));
   }, []);
 
+  const actions = [...new Set(logs.map((l) => l.action).filter(Boolean))].sort();
+
   const filtered = logs.filter((l) => {
+    if (actionFilter !== 'ALL' && l.action !== actionFilter) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -32,6 +43,9 @@ export function AuditLogsPage() {
     );
   });
 
+  const safePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
+  const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
   return (
     <div className="space-y-5">
       <div>
@@ -39,12 +53,12 @@ export function AuditLogsPage() {
           Audit Log Aktivitas Sistem
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Rekam jejak seluruh perubahan penting, generate/cabut QR, import data, check-in, dan koreksi kehadiran.
+          Rekam jejak seluruh perubahan penting, master data, generate/cabut QR, import data, check-in, dan koreksi kehadiran.
         </p>
       </div>
 
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <div className="relative max-w-md">
+      <div className="grid gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
+        <div className="relative sm:col-span-2">
           <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -54,6 +68,18 @@ export function AuditLogsPage() {
             className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs outline-none focus:border-emerald-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800"
           />
         </div>
+        <select
+          value={actionFilter}
+          onChange={(e) => setActionFilter(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none dark:border-slate-700 dark:bg-slate-800"
+        >
+          <option value="ALL">Semua Jenis Aksi</option>
+          {actions.map((act) => (
+            <option key={act} value={act}>
+              {act}
+            </option>
+          ))}
+        </select>
       </div>
 
       {loading ? (
@@ -75,7 +101,7 @@ export function AuditLogsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filtered.map((log) => (
+                {paged.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-4 py-3 font-mono text-[11px] text-slate-500">
                       {formatDateTimeWIB(log.created_at, true)}
@@ -95,6 +121,7 @@ export function AuditLogsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination page={safePage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       )}
     </div>

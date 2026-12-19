@@ -15,8 +15,12 @@ import { useAuthStore } from '@/stores/authStore';
 import { isSuperAdmin } from '@/lib/permissions';
 import { Modal } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatDateTimeWIB, getEventStatusMeta, formatRelation } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
+
+const ELIG_PAGE_SIZE = 50;
 
 function toLocalInputValue(iso) {
   if (!iso) return '';
@@ -58,6 +62,7 @@ export function EventsPage() {
   const [eligEvent, setEligEvent] = useState(null);
   const [eligList, setEligList] = useState([]);
   const [eligSearch, setEligSearch] = useState('');
+  const [eligPage, setEligPage] = useState(1);
   const [eligLoading, setEligLoading] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -185,19 +190,20 @@ export function EventsPage() {
   const openEligibility = async (ev) => {
     setEligEvent(ev);
     setEligSearch('');
+    setEligPage(1);
     setEligLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('event_guardians')
-        .select(`
-          id, is_eligible, exclusion_reason,
-          guardians!inner(id, full_name, relation_to_family, is_active, families(family_code, head_name))
-        `)
-        .eq('event_id', ev.id)
-        .order('created_at', { ascending: true })
-        .limit(300);
-      if (error) throw error;
-      setEligList(data || []);
+      const data = await fetchAllPages(() =>
+        supabase
+          .from('event_guardians')
+          .select(`
+            id, is_eligible, exclusion_reason,
+            guardians!inner(id, full_name, relation_to_family, is_active, families(family_code, head_name))
+          `)
+          .eq('event_id', ev.id)
+          .order('created_at', { ascending: true })
+      );
+      setEligList(data);
     } catch (err) {
       toast.error('Gagal memuat peserta acara', err.message);
     } finally {
@@ -234,6 +240,9 @@ export function EventsPage() {
       item.guardians?.families?.head_name?.toLowerCase().includes(q)
     );
   });
+
+  const safeEligPage = Math.min(eligPage, Math.max(1, Math.ceil(filteredElig.length / ELIG_PAGE_SIZE)));
+  const pagedElig = filteredElig.slice((safeEligPage - 1) * ELIG_PAGE_SIZE, safeEligPage * ELIG_PAGE_SIZE);
 
   return (
     <div className="space-y-6">
@@ -597,8 +606,9 @@ export function EventsPage() {
               <Loader2 className="h-5 w-5 animate-spin text-emerald-700" />
             </div>
           ) : (
-            <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-              {filteredElig.map((item) => (
+            <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+                {pagedElig.map((item) => (
                 <div key={item.id} className="flex items-center justify-between px-3.5 py-2.5">
                   <div>
                     <p className="font-bold text-slate-900 dark:text-white">
@@ -630,6 +640,13 @@ export function EventsPage() {
                   </button>
                 </div>
               ))}
+              </div>
+              <Pagination
+                page={safeEligPage}
+                pageSize={ELIG_PAGE_SIZE}
+                total={filteredElig.length}
+                onPageChange={setEligPage}
+              />
             </div>
           )}
         </div>

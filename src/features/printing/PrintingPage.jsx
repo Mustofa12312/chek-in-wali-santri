@@ -61,20 +61,6 @@ export function PrintingPage() {
       setEvents(eData || []);
       if (validFamilies[0]) setSelectedFamilyId(validFamilies[0].id);
       if (eData?.[0]) setSelectedEventId(eData[0].id);
-
-      // Pre-render QR dataURLs for visible preview
-      const entries = await Promise.all(
-        validFamilies.slice(0, 60).map(async (f) => {
-          const activeQr = f.family_qr_codes.find((q) => q.status === 'active');
-          const url = await QRCode.toDataURL(`M2A:${activeQr.token}`, {
-            width: 240,
-            margin: 1,
-            color: { dark: '#064e3b', light: '#ffffff' },
-          });
-          return [f.id, url];
-        })
-      );
-      setQrMap(Object.fromEntries(entries));
     } catch (err) {
       toast.error('Gagal memuat data cetak', err.message);
     } finally {
@@ -104,6 +90,44 @@ export function PrintingPage() {
   for (let i = 0; i < targetFamilies.length; i += cardsPerPage) {
     pages.push(targetFamilies.slice(i, i + cardsPerPage));
   }
+
+  // Dynamically render QR dataURLs for currently visible preview pages (supports 2,500+ families)
+  const visiblePreviewIdsKey = pages
+    .slice(0, 10)
+    .flat()
+    .map((f) => f.id)
+    .join(',');
+
+  useEffect(() => {
+    const visibleFamilies = pages.slice(0, 10).flat();
+    const missing = visibleFamilies.filter((f) => !qrMap[f.id]);
+    if (missing.length === 0) return;
+
+    let cancelled = false;
+    Promise.all(
+      missing.map(async (f) => {
+        const activeQr = (f.family_qr_codes || []).find((q) => q.status === 'active');
+        if (!activeQr) return null;
+        const url = await QRCode.toDataURL(`M2A:${activeQr.token}`, {
+          width: 240,
+          margin: 1,
+          color: { dark: '#064e3b', light: '#ffffff' },
+        });
+        return [f.id, url];
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      const validEntries = entries.filter(Boolean);
+      if (validEntries.length > 0) {
+        setQrMap((prev) => ({ ...prev, ...Object.fromEntries(validEntries) }));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visiblePreviewIdsKey]);
 
   const handleDownloadPdf = async () => {
     if (targetFamilies.length === 0) {

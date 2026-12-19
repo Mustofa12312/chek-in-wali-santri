@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint .",
+    "lint": "node scripts/check_code.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

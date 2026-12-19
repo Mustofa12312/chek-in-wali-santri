@@ -68,12 +68,23 @@ async function main() {
   await page.waitForSelector('img[alt="QR Keluarga"]', { timeout: 5000 });
   console.log('   OK: QR Code modal rendered QR image cleanly.');
 
-  // Test Printing ID Card & Invitation toggle
+  // Test Printing ID Card & Invitation toggle + Download PDF
   await page.goto(`${BASE_URL}/printing`, { waitUntil: 'networkidle' });
   await page.waitForSelector('text=Kartu Identitas Keluarga Wali');
+  await page.click('button:has-text("Download PDF")');
+  await page.waitForSelector('text=PDF berhasil dibuat', { timeout: 10000 });
   await page.click('button:has-text("Undangan")');
   await page.waitForSelector('text=UNDANGAN RESMI WALI SANTRI');
-  console.log('   OK: Both ID Card and Invitation print previews rendered.');
+  await page.click('button:has-text("Download PDF")');
+  console.log('   OK: Both ID Card and Invitation print previews + PDF downloads succeeded.');
+
+  // Test Attendance correction modal on /attendance
+  await page.goto(`${BASE_URL}/attendance`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('text=Ahmad Fauzi');
+  await page.click('button:has-text("Koreksi") >> nth=0');
+  await page.waitForSelector('text=Alasan Koreksi');
+  await page.click('button:has-text("Batal")');
+  console.log('   OK: Attendance correction modal rendered cleanly.');
 
   // Test Dark Mode toggle
   await page.click('button[aria-label="Ubah tema"]');
@@ -82,12 +93,14 @@ async function main() {
   await page.click('button[aria-label="Ubah tema"]');
   console.log('   OK: Dark mode toggle works cleanly.');
 
-  // Test Reports export Edge Function call
+  // Test Reports Excel & PDF export Edge Function calls
   await page.goto(`${BASE_URL}/reports`, { waitUntil: 'networkidle' });
   await page.waitForSelector('text=Ekspor Laporan Kehadiran');
   await page.click('button:has-text("Export Excel") >> nth=0');
   await page.waitForSelector('text=Excel berhasil diekspor', { timeout: 10000 });
-  console.log('   OK: Reports Excel export via Edge Function succeeded.');
+  await page.click('button:has-text("Export PDF") >> nth=0');
+  await page.waitForSelector('text=PDF berhasil diekspor', { timeout: 10000 });
+  console.log('   OK: Reports Excel & PDF exports via Edge Function succeeded.');
 
   // Test Operator RBAC redirect/denial on /users AND live Scanner check-in via Edge Functions
   await page.click('button:has-text("Keluar")');

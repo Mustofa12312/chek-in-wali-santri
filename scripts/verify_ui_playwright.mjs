@@ -34,8 +34,20 @@ async function main() {
   await page.click('button:has-text("Super Admin")');
   await page.click('button:has-text("Masuk Sekarang")');
   await page.waitForURL('**/dashboard', { timeout: 15000 });
+  await page.waitForSelector('text=Progres Kehadiran Wali', { timeout: 15000 });
   await page.waitForSelector('text=Total Keluarga', { timeout: 15000 });
-  console.log('   OK: Logged in as Super Admin and Dashboard KPI cards rendered.');
+  await page.waitForSelector('text=Aktivitas Scan Terbaru', { timeout: 15000 });
+  // Ensure profile identity is NOT duplicated twice in the DOM
+  const profileOccurrences = await page.locator('aside >> text=KH. Abdullah Hakim').count();
+  const headerOccurrences = await page.locator('header >> text=KH. Abdullah Hakim').count();
+  assert.equal(profileOccurrences, 1, 'Profile should appear once in sidebar');
+  assert.equal(headerOccurrences, 0, 'Profile must not be duplicated in top app header');
+  await page.waitForTimeout(600);
+  await page.screenshot({
+    path: '/home/mustofa/.gemini/antigravity/brain/db66e2f8-4185-45cc-b55a-4ee5ee3f05d7/scratch/dashboard_redesign.png',
+    fullPage: true,
+  });
+  console.log('   OK: Logged in as Super Admin and redesigned Dashboard rendered.');
 
   const routesToCheck = [
     ['/families', 'Data Keluarga Wali Santri'],

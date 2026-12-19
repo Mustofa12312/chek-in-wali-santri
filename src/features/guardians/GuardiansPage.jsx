@@ -134,10 +134,28 @@ export function GuardiansPage() {
       if (editing) {
         const { error } = await supabase.from('guardians').update(payload).eq('id', editing.id);
         if (error) throw error;
+        await supabase.rpc('write_audit_log', {
+          p_action: 'UPDATE_GUARDIAN',
+          p_entity_type: 'guardians',
+          p_entity_id: editing.id,
+          p_summary: `Memperbarui wali ${payload.full_name} (${payload.relation_to_family})`,
+          p_metadata: payload,
+        });
         toast.success('Data wali diperbarui', payload.full_name);
       } else {
-        const { error } = await supabase.from('guardians').insert(payload);
+        const { data: created, error } = await supabase
+          .from('guardians')
+          .insert(payload)
+          .select('id')
+          .single();
         if (error) throw error;
+        await supabase.rpc('write_audit_log', {
+          p_action: 'CREATE_GUARDIAN',
+          p_entity_type: 'guardians',
+          p_entity_id: created?.id || null,
+          p_summary: `Menambahkan wali ${payload.full_name} (${payload.relation_to_family})`,
+          p_metadata: payload,
+        });
         toast.success('Wali ditambahkan', payload.full_name);
       }
       setModalOpen(false);

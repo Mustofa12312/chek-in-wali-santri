@@ -14,6 +14,22 @@ import { toast } from '@/stores/toastStore';
 import { formatDateWIB, formatRelation } from '@/utils/formatters';
 import { fetchAllPages } from '@/utils/supabasePagination';
 
+async function loadImageAsDataUrl(url) {
+  if (!url) return null;
+  try {
+    const res = await fetch(url);
+    const blob = await res.blob();
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
 export function PrintingPage() {
   const [families, setFamilies] = useState([]);
   const [events, setEvents] = useState([]);
@@ -25,16 +41,21 @@ export function PrintingPage() {
   const [selectedRegion, setSelectedRegion] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('');
   const [selectedEventId, setSelectedEventId] = useState('');
-  const [layoutMode, setLayoutMode] = useState('grid_4'); // 'grid_4' | 'grid_6' | 'single_page'
+  const [layoutMode, setLayoutMode] = useState('grid_4'); // 'grid_4' | 'grid_6' | 'cr80' | 'a6'
   const [qrMap, setQrMap] = useState({});
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [pdfProgress, setPdfProgress] = useState({ current: 0, total: 0 });
 
-  const pesantrenName = import.meta.env.VITE_PESANTREN_NAME || 'Pondok Pesantren Milad 2 Abad';
+  const [branding, setBranding] = useState({
+    pesantren_name: import.meta.env.VITE_PESANTREN_NAME || 'Pondok Pesantren Milad 2 Abad',
+    pesantren_subtitle: import.meta.env.VITE_PESANTREN_SUBTITLE || 'Panitia Peringatan Milad 2 Abad',
+    logo_url: '',
+  });
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [fData, { data: eData, error: eErr }] = await Promise.all([
+      const [fData, { data: eData, error: eErr }, { data: brandRow }] = await Promise.all([
         fetchAllPages(() =>
           supabase
             .from('families')
@@ -51,8 +72,12 @@ export function PrintingPage() {
           .from('events')
           .select('*')
           .order('start_date', { ascending: true }),
+        supabase.from('app_settings').select('value').eq('key', 'branding').maybeSingle(),
       ]);
       if (eErr) throw eErr;
+      if (brandRow?.value) {
+        setBranding((prev) => ({ ...prev, ...brandRow.value }));
+      }
 
       const validFamilies = (fData || []).filter((f) =>
         (f.family_qr_codes || []).some((q) => q.status === 'active')
@@ -84,14 +109,19 @@ export function PrintingPage() {
   });
 
   const cardsPerPage =
-    template === 'invitation' ? 1 : layoutMode === 'grid_6' ? 6 : layoutMode === 'grid_4' ? 4 : 1;
+    template === 'invitation'
+      ? 1
+      : layoutMode === 'grid_6'
+      ? 6
+      : layoutMode === 'grid_4'
+      ? 4
+      : 1;
 
   const pages = [];
   for (let i = 0; i < targetFamilies.length; i += cardsPerPage) {
     pages.push(targetFamilies.slice(i, i + cardsPerPage));
   }
 
-  // Dynamically render QR dataURLs for currently visible preview pages (supports 2,500+ families)
   const visiblePreviewIdsKey = pages
     .slice(0, 10)
     .flat()
@@ -135,11 +165,30 @@ export function PrintingPage() {
       return;
     }
     setGeneratingPdf(true);
+    setPdfProgress({ current: 0, total: targetFamilies.length });
+
     try {
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pesantrenName = branding.pesantren_name || 'Pondok Pesantren Milad 2 Abad';
+      const logoDataUrl = await loadImageAsDataUrl(branding.logo_url);
+
+      const isCr80 = template === 'id_card' && layoutMode === 'cr80';
+      const isA6 = template === 'id_card' && layoutMode === 'a6';
+
+      const doc = isCr80
+        ? new jsPDF({ orientation: 'landscape', unit: 'mm', format: [85.6, 54] })
+        : isA6
+        ? new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a6' })
+        : new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
       const totalItems = targetFamilies.length;
 
       for (let idx = 0; idx < totalItems; idx++) {
+        // Yield periodically to keep browser responsive during bulk PDF builds
+        if (idx > 0 && idx % 15 === 0) {
+          setPdfProgress({ current: idx, total: totalItems });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+
         const fam = targetFamilies[idx];
         const activeQr = fam.family_qr_codes.find((q) => q.status === 'active');
         const qrDataUrl =
@@ -150,14 +199,21 @@ export function PrintingPage() {
             color: { dark: '#064e3b', light: '#ffffff' },
           }));
 
+        const guardianLines = (fam.guardians || [])
+          .filter((g) => g.is_active)
+          .map((g) => `• ${g.full_name} (${formatRelation(g.relation_to_family)})`);
+
         if (template === 'invitation') {
           if (idx > 0) doc.addPage();
-          // Emerald Header
           doc.setFillColor(6, 78, 59);
           doc.rect(0, 0, 210, 38, 'F');
           doc.setDrawColor(212, 175, 55);
           doc.setLineWidth(1.2);
           doc.line(15, 38, 195, 38);
+
+          if (logoDataUrl) {
+            doc.addImage(logoDataUrl, 'PNG', 16, 7, 22, 22);
+          }
 
           doc.setTextColor(253, 230, 138);
           doc.setFontSize(11);
@@ -183,7 +239,6 @@ export function PrintingPage() {
             .join(', ');
           doc.text(`Anggota Wali Terdaftar: ${guardianText || '-'}`, 20, 74, { maxWidth: 170 });
 
-          // Event Box
           doc.setDrawColor(203, 213, 225);
           doc.setFillColor(248, 250, 252);
           doc.roundedRect(20, 86, 170, 34, 3, 3, 'FD');
@@ -195,13 +250,11 @@ export function PrintingPage() {
           doc.text(`Tanggal: ${formatDateWIB(selectedEvent?.start_date)}`, 26, 103);
           doc.text(`Lokasi: ${selectedEvent?.location || 'Area Pondok Pesantren'}`, 26, 111);
 
-          // QR Box
           doc.addImage(qrDataUrl, 'PNG', 75, 132, 60, 60);
           doc.setFontSize(10);
           doc.setTextColor(6, 78, 59);
           doc.text('QR CODE KELUARGA (BERLAKU UNTUK SELURUH RANGKAIAN ACARA)', 105, 200, { align: 'center' });
 
-          // Instructions
           doc.setFillColor(254, 252, 232);
           doc.setDrawColor(212, 175, 55);
           doc.roundedRect(20, 212, 170, 42, 3, 3, 'FD');
@@ -216,8 +269,64 @@ export function PrintingPage() {
           doc.setTextColor(100, 116, 139);
           doc.setFontSize(8);
           doc.text(`Halaman ${idx + 1} dari ${totalItems}  ·  ${fam.family_code}`, 105, 285, { align: 'center' });
+        } else if (isCr80) {
+          if (idx > 0) doc.addPage();
+          doc.setFillColor(6, 78, 59);
+          doc.rect(0, 0, 85.6, 13, 'F');
+          if (logoDataUrl) {
+            doc.addImage(logoDataUrl, 'PNG', 3, 2, 9, 9);
+          }
+          doc.setTextColor(253, 230, 138);
+          doc.setFontSize(6.5);
+          doc.text(pesantrenName.toUpperCase(), 45, 5.5, { align: 'center' });
+          doc.setTextColor(255, 255, 255);
+          doc.setFontSize(8);
+          doc.text(selectedEvent?.name || 'MILAD 2 ABAD', 45, 10.5, { align: 'center', maxWidth: 68 });
+
+          doc.addImage(qrDataUrl, 'PNG', 55.6, 16, 26, 26);
+          doc.setTextColor(6, 78, 59);
+          doc.setFontSize(7.5);
+          doc.text(fam.family_code, 4, 20);
+          doc.setTextColor(15, 23, 42);
+          doc.setFontSize(8.5);
+          doc.text(fam.head_name, 4, 25, { maxWidth: 49 });
+          doc.setTextColor(71, 85, 105);
+          doc.setFontSize(6.5);
+          doc.text(guardianLines.slice(0, 3), 4, 33, { maxWidth: 49 });
+          doc.setDrawColor(212, 175, 55);
+          doc.line(3, 47, 82.6, 47);
+          doc.setFontSize(6);
+          doc.text(`${fam.region || '-'} · ${fam.group_name || '-'} (${idx + 1}/${totalItems})`, 4, 51);
+        } else if (isA6) {
+          if (idx > 0) doc.addPage();
+          doc.setFillColor(6, 78, 59);
+          doc.rect(0, 0, 105, 24, 'F');
+          if (logoDataUrl) {
+            doc.addImage(logoDataUrl, 'PNG', 6, 4, 15, 15);
+          }
+          doc.setTextColor(253, 230, 138);
+          doc.setFontSize(8);
+          doc.text(pesantrenName.toUpperCase(), 58, 10, { align: 'center' });
+          doc.setTextColor(255, 255, 255);
+          doc.setFontSize(11);
+          doc.text(selectedEvent?.name || 'MILAD 2 ABAD', 58, 18, { align: 'center', maxWidth: 74 });
+
+          doc.addImage(qrDataUrl, 'PNG', 30, 30, 45, 45);
+          doc.setTextColor(6, 78, 59);
+          doc.setFontSize(9.5);
+          doc.text(fam.family_code, 52.5, 83, { align: 'center' });
+          doc.setTextColor(15, 23, 42);
+          doc.setFontSize(12);
+          doc.text(fam.head_name, 52.5, 91, { align: 'center', maxWidth: 92 });
+          doc.setTextColor(71, 85, 105);
+          doc.setFontSize(8.5);
+          doc.text(guardianLines.slice(0, 5), 12, 102, { maxWidth: 82 });
+          doc.setDrawColor(212, 175, 55);
+          doc.line(10, 136, 95, 136);
+          doc.setFontSize(7.5);
+          doc.text(`${fam.region || '-'} · ${fam.group_name || '-'}  |  Hal. ${idx + 1}/${totalItems}`, 52.5, 142, { align: 'center' });
         } else {
-          // ID Card layout (2 columns x 2 or 3 rows on A4)
+          // A4 Grid (4 or 6 cards per page)
           const perPage = layoutMode === 'grid_6' ? 6 : 4;
           const posInPage = idx % perPage;
           if (idx > 0 && posInPage === 0) doc.addPage();
@@ -233,23 +342,23 @@ export function PrintingPage() {
           doc.setFillColor(255, 255, 255);
           doc.roundedRect(x, y, w, h, 3, 3, 'FD');
 
-          // Top emerald strip
           doc.setFillColor(6, 78, 59);
           doc.rect(x, y, w, 16, 'F');
+          if (logoDataUrl) {
+            doc.addImage(logoDataUrl, 'PNG', x + 3, y + 2.5, 11, 11);
+          }
           doc.setTextColor(253, 230, 138);
           doc.setFontSize(7.5);
-          doc.text(pesantrenName.toUpperCase(), x + w / 2, y + 6.5, { align: 'center' });
+          doc.text(pesantrenName.toUpperCase(), x + w / 2 + (logoDataUrl ? 4 : 0), y + 6.5, { align: 'center' });
           doc.setTextColor(255, 255, 255);
           doc.setFontSize(9.5);
-          doc.text(selectedEvent?.name || 'MILAD 2 ABAD', x + w / 2, y + 12.5, {
+          doc.text(selectedEvent?.name || 'MILAD 2 ABAD', x + w / 2 + (logoDataUrl ? 4 : 0), y + 12.5, {
             align: 'center',
-            maxWidth: w - 6,
+            maxWidth: w - 18,
           });
 
-          // QR on right side
           doc.addImage(qrDataUrl, 'PNG', x + w - 34, y + 20, 30, 30);
 
-          // Info on left
           doc.setTextColor(6, 78, 59);
           doc.setFontSize(8);
           doc.text(fam.family_code, x + 5, y + 24);
@@ -259,19 +368,14 @@ export function PrintingPage() {
 
           doc.setTextColor(71, 85, 105);
           doc.setFontSize(7.5);
-          const names = (fam.guardians || [])
-            .filter((g) => g.is_active)
-            .map((g) => `• ${g.full_name} (${formatRelation(g.relation_to_family)})`);
-          doc.text(names.slice(0, 4), x + 5, y + 40, { maxWidth: 46 });
+          doc.text(guardianLines.slice(0, 4), x + 5, y + 40, { maxWidth: 46 });
 
-          // Footer
           doc.setDrawColor(212, 175, 55);
           doc.line(x + 4, y + h - 10, x + w - 4, y + h - 10);
           doc.setTextColor(100, 116, 139);
           doc.setFontSize(7);
           doc.text(`${fam.region || '-'} · ${fam.group_name || '-'}`, x + 5, y + h - 4.5);
 
-          // Page number at bottom
           if (posInPage === perPage - 1 || idx === totalItems - 1) {
             const pageNum = Math.floor(idx / perPage) + 1;
             const totalPages = Math.ceil(totalItems / perPage);
@@ -282,16 +386,18 @@ export function PrintingPage() {
         }
       }
 
+      setPdfProgress({ current: totalItems, total: totalItems });
       const filename =
         template === 'invitation'
           ? `Undangan_Milad_2_Abad_${targetFamilies.length}_Keluarga.pdf`
-          : `IDCard_Milad_2_Abad_${targetFamilies.length}_Keluarga.pdf`;
+          : `IDCard_${layoutMode}_Milad_2_Abad_${targetFamilies.length}_Keluarga.pdf`;
       doc.save(filename);
       toast.success('PDF berhasil dibuat', filename);
     } catch (err) {
       toast.error('Gagal membuat PDF', err.message);
     } finally {
       setGeneratingPdf(false);
+      setPdfProgress({ current: 0, total: 0 });
     }
   };
 
@@ -305,7 +411,7 @@ export function PrintingPage() {
               Cetak ID Card & Undangan Resmi
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Preview langsung, cetak massal / per wilayah / per kelompok, atau unduh PDF siap cetak.
+              Preview langsung, cetak massal / per wilayah / per kelompok, ukuran CR80 / A6 / A4, atau unduh PDF siap cetak.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -321,8 +427,17 @@ export function PrintingPage() {
               disabled={generatingPdf || targetFamilies.length === 0}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-900 disabled:opacity-60"
             >
-              {generatingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4 text-amber-300" />}
-              Download PDF ({targetFamilies.length} Keluarga)
+              {generatingPdf ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Membuat PDF ({pdfProgress.current}/{pdfProgress.total})
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4 text-amber-300" />
+                  Download PDF ({targetFamilies.length} Keluarga)
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -436,7 +551,7 @@ export function PrintingPage() {
           </div>
 
           <div>
-            <label className="mb-1 block font-semibold text-slate-500">Layout Halaman</label>
+            <label className="mb-1 block font-semibold text-slate-500">Ukuran & Layout</label>
             <select
               value={layoutMode}
               onChange={(e) => setLayoutMode(e.target.value)}
@@ -445,7 +560,8 @@ export function PrintingPage() {
             >
               <option value="grid_4">4 Kartu / Halaman (A4)</option>
               <option value="grid_6">6 Kartu / Halaman (A4)</option>
-              <option value="single_page">1 Kartu / Halaman</option>
+              <option value="cr80">Kartu CR80 Satuan (85.6×54mm)</option>
+              <option value="a6">Kartu A6 Satuan (105×148mm)</option>
             </select>
           </div>
         </div>
@@ -465,28 +581,35 @@ export function PrintingPage() {
             >
               <div
                 className={
-                  template === 'invitation'
+                  template === 'invitation' || ['cr80', 'a6'].includes(layoutMode)
                     ? 'space-y-4'
-                    : layoutMode === 'single_page'
-                    ? 'grid grid-cols-1 gap-4'
                     : 'grid grid-cols-1 gap-4 sm:grid-cols-2'
                 }
               >
                 {pageFamilies.map((fam) =>
                   template === 'id_card' ? (
-                    /* ID Card Template */
                     <div
                       key={fam.id}
-                      className="print-break-inside-avoid overflow-hidden rounded-2xl border-2 border-emerald-900 bg-white text-slate-900 shadow-xs"
+                      className={`print-break-inside-avoid overflow-hidden rounded-2xl border-2 border-emerald-900 bg-white text-slate-900 shadow-xs ${
+                        layoutMode === 'cr80'
+                          ? 'mx-auto max-w-sm'
+                          : layoutMode === 'a6'
+                          ? 'mx-auto max-w-md'
+                          : ''
+                      }`}
                     >
                       <div className="islamic-pattern flex items-center justify-between border-b-2 border-amber-400 px-4 py-3 text-white">
                         <div className="flex items-center gap-2.5">
-                          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-300/40 bg-emerald-950/60 text-amber-300">
-                            <QrIcon className="h-4 w-4" />
+                          <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-amber-300/40 bg-emerald-950/60 text-amber-300">
+                            {branding.logo_url ? (
+                              <img src={branding.logo_url} alt="Logo" className="h-full w-full object-contain bg-white p-0.5" />
+                            ) : (
+                              <QrIcon className="h-4 w-4" />
+                            )}
                           </div>
                           <div>
                             <p className="text-[10px] font-bold tracking-wider text-amber-300 uppercase">
-                              {pesantrenName}
+                              {branding.pesantren_name}
                             </p>
                             <p className="text-xs font-extrabold">{selectedEvent?.name || 'Milad 2 Abad'}</p>
                           </div>
@@ -527,14 +650,20 @@ export function PrintingPage() {
                       </div>
                     </div>
                   ) : (
-                    /* Invitation Template */
                     <div
                       key={fam.id}
                       className="print-break-inside-avoid overflow-hidden rounded-2xl border-2 border-emerald-900 bg-white text-slate-900"
                     >
-                      <div className="islamic-pattern border-b-4 border-amber-400 px-6 py-6 text-center text-white">
+                      <div className="islamic-pattern flex flex-col items-center border-b-4 border-amber-400 px-6 py-6 text-center text-white">
+                        {branding.logo_url && (
+                          <img
+                            src={branding.logo_url}
+                            alt="Logo Pesantren"
+                            className="mb-2 h-12 w-12 rounded-xl bg-white p-1 object-contain"
+                          />
+                        )}
                         <p className="text-xs font-bold tracking-widest text-amber-300 uppercase">
-                          {pesantrenName}
+                          {branding.pesantren_name}
                         </p>
                         <h3 className="mt-1 font-serif text-2xl font-bold">
                           UNDANGAN RESMI WALI SANTRI
@@ -563,7 +692,7 @@ export function PrintingPage() {
                           </div>
                         </div>
 
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-1">
+                        <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-4">
                           <p className="font-bold text-emerald-900">{selectedEvent?.name}</p>
                           <p>Waktu: {formatDateWIB(selectedEvent?.start_date)}</p>
                           <p>Tempat: {selectedEvent?.location}</p>
@@ -571,7 +700,7 @@ export function PrintingPage() {
 
                         <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-4 text-[11px] text-amber-950">
                           <p className="font-bold">Petunjuk Registrasi Kehadiran:</p>
-                          <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                          <ul className="mt-1 list-disc space-y-0.5 pl-4">
                             <li>Bawa undangan ini (cetak atau digital) saat menghadiri acara.</li>
                             <li>Tunjukkan QR Code di meja Pos Registrasi untuk pemindaian cepat.</li>
                             <li>Satu QR berlaku untuk seluruh anggota wali dalam keluarga pada rangkaian Milad 2 Abad.</li>

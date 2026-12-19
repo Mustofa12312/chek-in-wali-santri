@@ -131,10 +131,28 @@ export function StudentsPage() {
       if (editing) {
         const { error } = await supabase.from('students').update(payload).eq('id', editing.id);
         if (error) throw error;
+        await supabase.rpc('write_audit_log', {
+          p_action: 'UPDATE_STUDENT',
+          p_entity_type: 'students',
+          p_entity_id: editing.id,
+          p_summary: `Memperbarui santri ${payload.full_name} (NIS ${payload.nis})`,
+          p_metadata: payload,
+        });
         toast.success('Santri diperbarui', payload.full_name);
       } else {
-        const { error } = await supabase.from('students').insert(payload);
+        const { data: created, error } = await supabase
+          .from('students')
+          .insert(payload)
+          .select('id')
+          .single();
         if (error) throw error;
+        await supabase.rpc('write_audit_log', {
+          p_action: 'CREATE_STUDENT',
+          p_entity_type: 'students',
+          p_entity_id: created?.id || null,
+          p_summary: `Menambahkan santri ${payload.full_name} (NIS ${payload.nis})`,
+          p_metadata: payload,
+        });
         toast.success('Santri ditambahkan', payload.full_name);
       }
       setModalOpen(false);
@@ -156,6 +174,13 @@ export function StudentsPage() {
         relationship_label: relLabel,
       });
       if (error) throw error;
+      await supabase.rpc('write_audit_log', {
+        p_action: 'LINK_STUDENT_GUARDIAN',
+        p_entity_type: 'student_guardians',
+        p_entity_id: linkModalStudent.id,
+        p_summary: `Menghubungkan santri ${linkModalStudent.full_name} dengan wali (${relLabel})`,
+        p_metadata: { student_id: linkModalStudent.id, guardian_id: selectedGuardianId, relLabel },
+      });
       toast.success('Relasi wali ditambahkan', linkModalStudent.full_name);
       setSelectedGuardianId('');
       await loadData();
@@ -169,6 +194,13 @@ export function StudentsPage() {
     try {
       const { error } = await supabase.from('student_guardians').delete().eq('id', sgId);
       if (error) throw error;
+      await supabase.rpc('write_audit_log', {
+        p_action: 'UNLINK_STUDENT_GUARDIAN',
+        p_entity_type: 'student_guardians',
+        p_entity_id: sgId,
+        p_summary: `Melepas relasi wali dari santri ${linkModalStudent?.full_name || ''}`,
+        p_metadata: { student_id: linkModalStudent?.id, link_id: sgId },
+      });
       toast.success('Relasi dilepas');
       await loadData();
       setLinkModalStudent(null);

@@ -82,7 +82,14 @@ async function main() {
   await page.click('button[aria-label="Ubah tema"]');
   console.log('   OK: Dark mode toggle works cleanly.');
 
-  // Verify Operator RBAC redirect/denial on /users
+  // Test Reports export Edge Function call
+  await page.goto(`${BASE_URL}/reports`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('text=Ekspor Laporan Kehadiran');
+  await page.click('button:has-text("Export Excel") >> nth=0');
+  await page.waitForSelector('text=Excel berhasil diekspor', { timeout: 10000 });
+  console.log('   OK: Reports Excel export via Edge Function succeeded.');
+
+  // Test Operator RBAC redirect/denial on /users AND live Scanner check-in via Edge Functions
   await page.click('button:has-text("Keluar")');
   await page.waitForURL('**/login', { timeout: 10000 });
   await page.click('button:has-text("Operator Pos")');
@@ -91,6 +98,21 @@ async function main() {
   await page.goto(`${BASE_URL}/users`, { waitUntil: 'networkidle' });
   await page.waitForSelector('text=Akses Ditolak');
   console.log('   OK: Operator RBAC cleanly blocked from /users.');
+
+  // Live Scanner E2E flow: verify KEL-0001 QR -> select Siti Aminah -> check-in atomically!
+  await page.goto(`${BASE_URL}/scanner`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('text=Scanner & Check-in Wali Santri');
+  const demoToken = 'M2A:a1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff01';
+  await page.fill('input[placeholder*="Tempel / ketik token"]', demoToken);
+  await page.click('button:has-text("Cek QR")');
+  await page.waitForSelector('text=Keluarga Ahmad Fauzi', { timeout: 10000 });
+  await page.waitForSelector('text=Siti Aminah');
+  await page.click('text=Siti Aminah');
+  await page.waitForSelector('text=Wali yang dipilih: 1 orang');
+  await page.click('button:has-text("Konfirmasi Check-in (1 Wali)")');
+  await page.waitForSelector('text=Hasil Transaksi Server (Atomik):', { timeout: 10000 });
+  await page.waitForSelector('text=Check-in berhasil');
+  console.log('   OK: Live Scanner E2E check-in for Siti Aminah succeeded!');
 
   await browser.close();
 

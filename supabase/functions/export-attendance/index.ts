@@ -1,5 +1,5 @@
 import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
-import { requireAuthenticatedUser } from '../_shared/supabase.ts';
+import { fetchAllPages, requireAuthenticatedUser } from '../_shared/supabase.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -32,32 +32,37 @@ Deno.serve(async (req) => {
     }
 
     if (report_type === 'absent') {
-      const { data: eligible, error: egErr } = await auth.userClient
-        .from('event_guardians')
-        .select(`
-          guardian_id,
-          is_eligible,
-          guardians!inner(
-            id, full_name, relation_to_family, phone, is_active,
-            families!inner(id, family_code, head_name, region, group_name)
-          )
-        `)
-        .eq('event_id', event_id)
-        .eq('is_eligible', true);
+      const [eligible, presentRows] = await Promise.all([
+        fetchAllPages(() =>
+          auth.userClient
+            .from('event_guardians')
+            .select(`
+              guardian_id,
+              is_eligible,
+              guardians!inner(
+                id, full_name, relation_to_family, phone, is_active, deleted_at,
+                families!inner(id, family_code, head_name, region, group_name)
+              )
+            `)
+            .eq('event_id', event_id)
+            .eq('is_eligible', true)
+            .order('guardian_id', { ascending: true })
+        ),
+        fetchAllPages(() =>
+          auth.userClient
+            .from('attendance')
+            .select('guardian_id')
+            .eq('event_id', event_id)
+            .neq('status', 'cancelled')
+            .order('guardian_id', { ascending: true })
+        ),
+      ]);
 
-      if (egErr) return errorResponse(egErr.message, 400, 'DB_ERROR');
-
-      const { data: presentRows, error: attErr } = await auth.userClient
-        .from('attendance')
-        .select('guardian_id')
-        .eq('event_id', event_id)
-        .neq('status', 'cancelled');
-
-      if (attErr) return errorResponse(attErr.message, 400, 'DB_ERROR');
-
-      const presentSet = new Set((presentRows ?? []).map((r: { guardian_id: string }) => r.guardian_id));
-      const absentList = (eligible ?? [])
-        .filter((r: { guardian_id: string; guardians: { is_active: boolean } }) => r.guardians?.is_active && !presentSet.has(r.guardian_id))
+      const presentSet = new Set(presentRows.map((r: { guardian_id: string }) => r.guardian_id));
+      const absentList = eligible
+        .filter((r: { guardian_id: string; guardians: { is_active: boolean; deleted_at: string | null } }) =>
+          r.guardians?.is_active && !r.guardians?.deleted_at && !presentSet.has(r.guardian_id)
+        )
         .map((r: any) => ({
           kode_keluarga: r.guardians.families.family_code,
           nama_keluarga: r.guardians.families.head_name,
@@ -80,21 +85,21 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true, event, report_type, rows: absentList });
     }
 
-    const { data: attendanceRows, error: attErr } = await auth.userClient
-      .from('attendance')
-      .select(`
-        id, checked_in_at, method, status, override_reason,
-        guardians!inner(id, full_name, relation_to_family, phone),
-        families!inner(id, family_code, head_name, region, group_name),
-        checkin_locations(name, code),
-        profiles:checked_in_by(full_name)
-      `)
-      .eq('event_id', event_id)
-      .order('checked_in_at', { ascending: false });
+    const attendanceRows = await fetchAllPages(() =>
+      auth.userClient
+        .from('attendance')
+        .select(`
+          id, checked_in_at, method, status, override_reason,
+          guardians!inner(id, full_name, relation_to_family, phone),
+          families!inner(id, family_code, head_name, region, group_name),
+          checkin_locations(name, code),
+          profiles:checked_in_by(full_name)
+        `)
+        .eq('event_id', event_id)
+        .order('checked_in_at', { ascending: false })
+    );
 
-    if (attErr) return errorResponse(attErr.message, 400, 'DB_ERROR');
-
-    const rows = (attendanceRows ?? []).map((r: any) => ({
+    const rows = attendanceRows.map((r: any) => ({
       waktu_checkin: r.checked_in_at,
       kode_keluarga: r.families.family_code,
       nama_keluarga: r.families.head_name,

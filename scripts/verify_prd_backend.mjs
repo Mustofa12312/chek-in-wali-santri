@@ -226,6 +226,16 @@ async function main() {
   assert.equal(expRes.status, 200);
   assert.ok(expRes.data.rows.length >= 4);
 
+  const expAbsentRes = await callFunction(superToken, 'export-attendance', {
+    event_id: evOpen.id,
+    report_type: 'absent',
+  });
+  assert.equal(expAbsentRes.status, 200);
+  assert.ok(
+    expAbsentRes.data.rows.length >= 5000,
+    `Export absent must return >1000 rows without PostgREST truncation (got ${expAbsentRes.data.rows.length})`
+  );
+
   console.log('\nALL PRD BACKEND ACCEPTANCE CHECKS PASSED!');
   console.log({
     verify_qr_ms: Number(verifyMs.toFixed(1)),

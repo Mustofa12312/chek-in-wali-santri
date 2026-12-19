@@ -40,3 +40,21 @@ export async function requireAuthenticatedUser(req: Request) {
   const roleCode = (profile as { roles?: { code?: string } })?.roles?.code ?? '';
   return { userClient, user, profile, roleCode };
 }
+
+export async function fetchAllPages<T = any>(
+  buildQuery: () => any,
+  pageSize = 1000,
+  maxPages = 20
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let page = 0; page < maxPages; page++) {
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+    const { data, error } = await buildQuery().range(from, to);
+    if (error) throw new Error(error.message);
+    const chunk = (data ?? []) as T[];
+    all.push(...chunk);
+    if (chunk.length < pageSize) break;
+  }
+  return all;
+}

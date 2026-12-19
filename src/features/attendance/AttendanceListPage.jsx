@@ -5,8 +5,12 @@ import { useAuthStore } from '@/stores/authStore';
 import { ROLES } from '@/lib/permissions';
 import { Modal } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatDateTimeWIB, formatRelation } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
+
+const PAGE_SIZE = 50;
 
 export function AttendanceListPage() {
   const roleCode = useAuthStore((s) => s.roleCode);
@@ -18,6 +22,7 @@ export function AttendanceListPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [methodFilter, setMethodFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
 
   const [correctModal, setCorrectModal] = useState(null);
   const [newStatus, setNewStatus] = useState('corrected');
@@ -43,21 +48,20 @@ export function AttendanceListPage() {
     }
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('attendance')
-        .select(`
-          id, checked_in_at, method, status, override_reason,
-          guardians!inner(id, full_name, relation_to_family, phone),
-          families!inner(id, family_code, head_name, region),
-          checkin_locations(name),
-          profiles:checked_in_by(full_name)
-        `)
-        .eq('event_id', selectedEventId)
-        .order('checked_in_at', { ascending: false })
-        .limit(500);
-
-      if (error) throw error;
-      setRows(data || []);
+      const data = await fetchAllPages(() =>
+        supabase
+          .from('attendance')
+          .select(`
+            id, checked_in_at, method, status, override_reason,
+            guardians!inner(id, full_name, relation_to_family, phone),
+            families!inner(id, family_code, head_name, region),
+            checkin_locations(name),
+            profiles:checked_in_by(full_name)
+          `)
+          .eq('event_id', selectedEventId)
+          .order('checked_in_at', { ascending: false })
+      );
+      setRows(data);
     } catch (err) {
       toast.error('Gagal memuat daftar kehadiran', err.message);
     } finally {
@@ -104,6 +108,8 @@ export function AttendanceListPage() {
     }
     return true;
   });
+
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <div className="space-y-5">
@@ -174,7 +180,7 @@ export function AttendanceListPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filtered.map((r) => (
+                {paged.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-4 py-3 font-mono text-[11px] text-slate-600 dark:text-slate-300">
                       {formatDateTimeWIB(r.checked_in_at)}
@@ -239,6 +245,7 @@ export function AttendanceListPage() {
               </tbody>
             </table>
           </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       )}
 

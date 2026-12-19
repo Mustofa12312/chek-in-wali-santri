@@ -321,6 +321,8 @@ export function DashboardPage() {
                     stroke="#0B4D36"
                     strokeWidth={2.5}
                     fill="url(#emeraldEditorialGrad)"
+                    isAnimationActive={false}
+                    dot={{ r: 3.5, fill: '#0B4D36', stroke: '#FFFFFF', strokeWidth: 1.5 }}
                     activeDot={{ r: 5, fill: '#D99B00', stroke: '#FFFFFF', strokeWidth: 2 }}
                   />
                 </AreaChart>
@@ -444,6 +446,7 @@ export function DashboardPage() {
                         barSize={14}
                         radius={[0, 6, 6, 0]}
                         minPointSize={2}
+                        isAnimationActive={false}
                       >
                         <LabelList
                           dataKey="total_checkins"

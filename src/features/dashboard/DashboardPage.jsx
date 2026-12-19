@@ -123,13 +123,13 @@ export function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6">
-      {/* 1. Compact Operational Top Bar (Warm greeting left + cohesive action bar right) */}
-      <div className="flex flex-col gap-4 border-b border-[#E5E9E7] pb-5 lg:flex-row lg:items-end lg:justify-between dark:border-slate-800">
-        <div>
-          <h2 className="font-serif text-2xl leading-snug font-bold tracking-tight text-slate-900 sm:text-[28px] dark:text-white">
+      {/* 1. Compact Operational Top Bar (Warm greeting left + single-line cohesive action bar right) */}
+      <div className="flex flex-col gap-3 border-b border-[#E5E9E7] pb-5 xl:flex-row xl:items-center xl:justify-between dark:border-slate-800">
+        <div className="min-w-0">
+          <h2 className="font-serif text-2xl leading-snug font-bold tracking-tight text-slate-900 sm:text-[26px] dark:text-white">
             Assalamu’alaikum, {profile?.full_name || 'Petugas'}
           </h2>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Kehadiran dihitung per individu wali santri
             {lastUpdated ? (
               <span className="font-mono tabular-nums">
@@ -139,12 +139,12 @@ export function DashboardPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap shrink-0">
           <select
             value={selectedEventId}
             onChange={(e) => setSelectedEventId(e.target.value)}
             aria-label="Filter acara"
-            className="h-9 rounded-lg border border-[#E5E9E7] bg-white px-3 text-xs font-semibold text-slate-700 outline-none transition focus:border-[#0B4D36] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="h-9 max-w-[220px] truncate rounded-lg border border-[#E5E9E7] bg-white px-3 text-xs font-semibold text-slate-700 outline-none transition focus:border-[#0B4D36] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             {roleCode === ROLES.SUPER_ADMIN && <option value="ALL">Semua Acara</option>}
             {events.map((ev) => (
@@ -155,7 +155,7 @@ export function DashboardPage() {
           </select>
 
           <span
-            className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-semibold ${
+            className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-xs font-semibold ${
               isOnline
                 ? 'border-[#E5E9E7] bg-white text-[#0B4D36] dark:border-slate-700 dark:bg-slate-900 dark:text-emerald-300'
                 : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-300'
@@ -172,7 +172,7 @@ export function DashboardPage() {
           {[ROLES.SUPER_ADMIN, ROLES.OPERATOR].includes(roleCode) && (
             <Link
               to="/scanner"
-              className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#D99B00] px-4 text-xs font-bold text-[#083A28] transition hover:bg-[#F5B700]"
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-[#D99B00] px-4 text-xs font-bold whitespace-nowrap text-[#083A28] transition hover:bg-[#F5B700]"
             >
               <ScanLine className="h-4 w-4" />
               Buka Scanner
@@ -305,6 +305,7 @@ export function DashboardPage() {
                     dataKey="hour_slot"
                     axisLine={false}
                     tickLine={false}
+                    padding={{ left: 10, right: 16 }}
                     tick={{ fontSize: 11, fill: '#64748b' }}
                   />
                   <YAxis
@@ -327,10 +328,10 @@ export function DashboardPage() {
             </div>
           </div>
 
-          {/* Row 2: Event Stats + Horizontal Pos Chart */}
-          <div className="grid gap-6 xl:grid-cols-2">
+          {/* Row 2: Event Stats (7 cols) + Horizontal Pos Chart (5 cols) */}
+          <div className="grid gap-6 xl:grid-cols-12">
             {/* Statistik Per Acara with mini progress bars */}
-            <div className="overflow-hidden rounded-2xl border border-[#E5E9E7] bg-white dark:border-slate-800 dark:bg-slate-900">
+            <div className="overflow-hidden rounded-2xl border border-[#E5E9E7] bg-white xl:col-span-7 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between border-b border-[#E5E9E7] px-5 py-4 dark:border-slate-800">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Statistik Per Acara
@@ -348,14 +349,14 @@ export function DashboardPage() {
                   <thead className="border-b border-[#E5E9E7] bg-[#F7F8F6] text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-950/60">
                     <tr>
                       <th className="px-4 py-2.5">Acara</th>
-                      <th className="px-3 py-2.5">Progres Hadir</th>
-                      <th className="px-3 py-2.5 text-right">Belum</th>
+                      <th className="px-3 py-2.5">Hadir / Belum</th>
                       <th className="px-4 py-2.5 text-right">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5E9E7] dark:divide-slate-800">
                     {(stats?.event_breakdown || []).map((ev) => {
                       const meta = getEventStatusMeta(ev.status);
+                      const shortStatus = ev.status === 'active' ? 'Aktif' : meta.label;
                       const reg = Number(ev.total_registered || 0);
                       const pres = Number(ev.total_present || 0);
                       const absent = Math.max(reg - pres, 0);
@@ -368,12 +369,17 @@ export function DashboardPage() {
                             <p className="font-mono text-[10px] text-slate-400">{ev.code}</p>
                           </td>
                           <td className="px-3 py-3">
-                            <div className="min-w-[92px]">
+                            <div className="min-w-[118px]">
                               <div className="flex items-baseline justify-between gap-2 font-mono text-[11px] tabular-nums">
-                                <span className="font-bold text-[#0B4D36] dark:text-emerald-400">
-                                  {formatNumber(pres)}/{formatNumber(reg)}
+                                <span>
+                                  <strong className="text-[#0B4D36] dark:text-emerald-400">
+                                    {formatNumber(pres)}
+                                  </strong>
+                                  <span className="text-slate-400">/{formatNumber(reg)}</span>
                                 </span>
-                                <span className="text-[10px] text-slate-400">{evPct}%</span>
+                                <span className="text-[10px] text-slate-500">
+                                  -{formatNumber(absent)} ({evPct}%)
+                                </span>
                               </div>
                               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                                 <div
@@ -383,14 +389,11 @@ export function DashboardPage() {
                               </div>
                             </div>
                           </td>
-                          <td className="px-3 py-3 text-right font-mono font-semibold text-slate-600 tabular-nums dark:text-slate-300">
-                            {formatNumber(absent)}
-                          </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
                             <span
-                              className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.className}`}
+                              className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${meta.className}`}
                             >
-                              {meta.label}
+                              {shortStatus}
                             </span>
                           </td>
                         </tr>
@@ -402,7 +405,7 @@ export function DashboardPage() {
             </div>
 
             {/* Statistik Per Pos Registrasi (Sleek Horizontal Bar Chart with direct end labels) */}
-            <div className="flex flex-col rounded-2xl border border-[#E5E9E7] bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-col rounded-2xl border border-[#E5E9E7] bg-white p-5 xl:col-span-5 dark:border-slate-800 dark:bg-slate-900">
               <div className="mb-3 flex items-baseline justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">

@@ -111,17 +111,17 @@ export function AppLayout() {
       </div>
 
       {/* Navigation — airy group spacing, thin vertical gold active bar */}
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+      <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
         {NAV_GROUPS.map((group) => {
           const visibleItems = group.items.filter((item) => canAccessRoute(roleCode, item.to));
           if (visibleItems.length === 0) return null;
 
           return (
             <div key={group.label}>
-              <p className="mb-2 px-3 text-[10px] font-bold tracking-[0.14em] text-emerald-200/50 uppercase">
+              <p className="mb-1.5 px-3 text-[10px] font-bold tracking-[0.14em] text-emerald-200/50 uppercase">
                 {group.label}
               </p>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {visibleItems.map((item) => {
                   const Icon = item.icon;
                   return (
@@ -130,7 +130,7 @@ export function AppLayout() {
                       to={item.to}
                       onClick={() => setSidebarOpen(false)}
                       className={({ isActive }) =>
-                        `relative flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] transition-colors ${
+                        `relative flex items-center gap-3 rounded-lg px-3 py-1.5 text-[12.5px] transition-colors ${
                           isActive
                             ? 'bg-white/[0.08] font-semibold text-[#F5B700]'
                             : 'font-medium text-emerald-100/75 hover:bg-white/[0.05] hover:text-white'

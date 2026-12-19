@@ -18,6 +18,10 @@ export function getCorsHeaders(req?: Request) {
 
 export const corsHeaders = getCorsHeaders();
 
+export function optionsResponse(req: Request) {
+  return new Response('ok', { headers: getCorsHeaders(req) });
+}
+
 export function jsonResponse(data: unknown, status = 200, req?: Request) {
   return new Response(JSON.stringify(data), {
     status,

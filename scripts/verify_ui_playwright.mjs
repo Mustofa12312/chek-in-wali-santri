@@ -96,11 +96,13 @@ async function main() {
   await page.click('button[aria-label="Ubah tema"]');
   console.log('   OK: Dark mode toggle works cleanly.');
 
-  // Test Branding save & Full Backup JSON on /settings
+  // Test Branding save on /settings
   await page.goto(`${BASE_URL}/settings`, { waitUntil: 'networkidle' });
   await page.click('button:has-text("Simpan Identitas")');
   await page.waitForSelector('text=Identitas disimpan', { timeout: 10000 });
   console.log('   OK: Branding settings saved cleanly.');
+
+  // Test Reports Excel & PDF export Edge Function calls
   await page.goto(`${BASE_URL}/reports`, { waitUntil: 'networkidle' });
   await page.waitForSelector('text=Ekspor Laporan Kehadiran');
   await page.click('button:has-text("Export Excel") >> nth=0');

@@ -7,6 +7,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatRelation } from '@/utils/formatters';
 import { fetchAllPages } from '@/utils/supabasePagination';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 
 const PAGE_SIZE = 50;
 
@@ -26,6 +27,7 @@ export function StudentsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const debouncedSearch = useDebouncedValue(search, 250);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -75,8 +77,8 @@ export function StudentsPage() {
   }, [loadData]);
 
   const filtered = students.filter((s) => {
-    if (!search.trim()) return true;
-    const q = search.toLowerCase();
+    if (!debouncedSearch.trim()) return true;
+    const q = debouncedSearch.toLowerCase();
     return (
       s.nis?.toLowerCase().includes(q) ||
       s.full_name?.toLowerCase().includes(q) ||

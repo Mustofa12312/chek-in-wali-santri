@@ -19,6 +19,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatRelation } from '@/utils/formatters';
 import { fetchAllPages } from '@/utils/supabasePagination';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 
 const PAGE_SIZE = 50;
 
@@ -50,6 +51,9 @@ export function FamiliesPage() {
   const [mergeSource, setMergeSource] = useState('');
   const [mergeTarget, setMergeTarget] = useState('');
   const [merging, setMerging] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const debouncedSearch = useDebouncedValue(search, 250);
 
   const fetchFamilies = useCallback(async () => {
     setLoading(true);
@@ -85,8 +89,8 @@ export function FamiliesPage() {
     if (statusFilter === 'active' && !f.is_active) return false;
     if (statusFilter === 'inactive' && f.is_active) return false;
     if (regionFilter !== 'ALL' && f.region !== regionFilter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
+    if (debouncedSearch.trim()) {
+      const q = debouncedSearch.toLowerCase();
       const guardianMatch = (f.guardians || []).some((g) => g.full_name?.toLowerCase().includes(q));
       const studentMatch = (f.guardians || []).some((g) =>
         (g.student_guardians || []).some(
@@ -215,24 +219,22 @@ export function FamiliesPage() {
     }
   };
 
-  const handleSoftDelete = async (fam) => {
-    if (
-      !window.confirm(
-        `Hapus (soft delete) keluarga "${fam.head_name}" (${fam.family_code})?\n\nQR keluarga akan dicabut dan data disembunyikan dari daftar aktif, tetapi riwayat kehadiran sebelumnya tetap tersimpan.`
-      )
-    ) {
-      return;
-    }
+  const confirmSoftDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
       const { error } = await supabase.rpc('soft_delete_family', {
-        p_family_id: fam.id,
+        p_family_id: deleteTarget.id,
         p_reason: 'Dihapus melalui halaman Data Keluarga',
       });
       if (error) throw error;
-      toast.success('Keluarga dihapus', `${fam.head_name} (${fam.family_code})`);
+      toast.success('Keluarga dihapus', `${deleteTarget.head_name} (${deleteTarget.family_code})`);
+      setDeleteTarget(null);
       fetchFamilies();
     } catch (err) {
       toast.error('Gagal menghapus keluarga', err.message);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -439,7 +441,7 @@ export function FamiliesPage() {
                             <Power className="h-3.5 w-3.5" />
                           </button>
                           <button
-                            onClick={() => handleSoftDelete(fam)}
+                            onClick={() => setDeleteTarget(fam)}
                             className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                             title="Hapus Keluarga (Soft Delete)"
                           >
@@ -680,6 +682,38 @@ export function FamiliesPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Soft Delete Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Hapus Data Keluarga?"
+        subtitle="Tindakan ini aman (soft delete): riwayat kehadiran terdahulu tetap terjaga."
+      >
+        <div className="space-y-4 text-xs">
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+            Keluarga <strong>{deleteTarget?.head_name}</strong> ({deleteTarget?.family_code}) akan dinonaktifkan dari daftar aktif dan QR Code miliknya akan dicabut otomatis.
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={confirmSoftDelete}
+              className="rounded-xl bg-rose-600 px-4 py-2 font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+            >
+              {deleting ? 'Menghapus...' : 'Ya, Hapus Keluarga'}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -7,6 +7,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { toast } from '@/stores/toastStore';
 import { formatRelation } from '@/utils/formatters';
 import { fetchAllPages } from '@/utils/supabasePagination';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 
 const PAGE_SIZE = 50;
 
@@ -32,6 +33,9 @@ export function GuardiansPage() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const debouncedSearch = useDebouncedValue(search, 250);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -72,8 +76,8 @@ export function GuardiansPage() {
 
   const filtered = guardians.filter((g) => {
     if (relationFilter !== 'ALL' && g.relation_to_family !== relationFilter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
+    if (debouncedSearch.trim()) {
+      const q = debouncedSearch.toLowerCase();
       const studentHit = (g.student_guardians || []).some(
         (sg) =>
           sg.students?.full_name?.toLowerCase().includes(q) ||
@@ -186,24 +190,22 @@ export function GuardiansPage() {
     }
   };
 
-  const handleSoftDelete = async (g) => {
-    if (
-      !window.confirm(
-        `Hapus (soft delete) wali "${g.full_name}"?\n\nRiwayat kehadiran terdahulu tetap terjaga.`
-      )
-    ) {
-      return;
-    }
+  const confirmSoftDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
       const { error } = await supabase.rpc('soft_delete_guardian', {
-        p_guardian_id: g.id,
+        p_guardian_id: deleteTarget.id,
         p_reason: 'Dihapus melalui halaman Data Wali',
       });
       if (error) throw error;
-      toast.success('Wali dihapus', g.full_name);
+      toast.success('Wali dihapus', deleteTarget.full_name);
+      setDeleteTarget(null);
       loadData();
     } catch (err) {
       toast.error('Gagal menghapus wali', err.message);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -336,7 +338,7 @@ export function GuardiansPage() {
                           <Power className="h-3.5 w-3.5" />
                         </button>
                         <button
-                          onClick={() => handleSoftDelete(g)}
+                          onClick={() => setDeleteTarget(g)}
                           className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                           title="Hapus Wali (Soft Delete)"
                         >
@@ -448,6 +450,38 @@ export function GuardiansPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Soft Delete Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Hapus Data Wali?"
+        subtitle="Tindakan ini aman (soft delete): riwayat kehadiran terdahulu tetap terjaga."
+      >
+        <div className="space-y-4 text-xs">
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+            Wali <strong>{deleteTarget?.full_name}</strong> akan disembunyikan dari daftar aktif tanpa menghapus catatan kehadirannya.
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={confirmSoftDelete}
+              className="rounded-xl bg-rose-600 px-4 py-2 font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+            >
+              {deleting ? 'Menghapus...' : 'Ya, Hapus Wali'}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

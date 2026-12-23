@@ -104,6 +104,8 @@ export function PrintingPage() {
   const [template, setTemplate] = useState('id_card'); // 'id_card' | 'invitation' | 'qr_only'
   const [scope, setScope] = useState('all'); // 'all' | 'single' | 'region' | 'group'
   const [selectedFamilyId, setSelectedFamilyId] = useState('');
+  const [familyQuery, setFamilyQuery] = useState('');
+  const [previewBlock, setPreviewBlock] = useState(0);
   const [selectedRegion, setSelectedRegion] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('');
   const [selectedEventId, setSelectedEventId] = useState('');
@@ -190,14 +192,31 @@ export function PrintingPage() {
     pages.push(targetFamilies.slice(i, i + cardsPerPage));
   }
 
-  const visiblePreviewIdsKey = pages
-    .slice(0, 10)
+  const previewPageSize = 10;
+  const totalPreviewBlocks = Math.max(1, Math.ceil(pages.length / previewPageSize));
+  const safePreviewBlock = Math.min(previewBlock, totalPreviewBlocks - 1);
+  const previewPages = pages.slice(
+    safePreviewBlock * previewPageSize,
+    (safePreviewBlock + 1) * previewPageSize
+  );
+
+  const searchableFamilies = familyQuery.trim()
+    ? families.filter((f) => {
+        const q = familyQuery.toLowerCase();
+        return (
+          f.family_code?.toLowerCase().includes(q) ||
+          f.head_name?.toLowerCase().includes(q)
+        );
+      })
+    : families;
+
+  const visiblePreviewIdsKey = previewPages
     .flat()
     .map((f) => f.id)
     .join(',');
 
   useEffect(() => {
-    const visibleFamilies = pages.slice(0, 10).flat();
+    const visibleFamilies = previewPages.flat();
     const missing = visibleFamilies.filter((f) => !qrMap[f.id]);
     if (missing.length === 0) return;
 
@@ -749,17 +768,38 @@ export function PrintingPage() {
           <div>
             <label className="mb-1 block font-semibold text-slate-500">Filter Target</label>
             {scope === 'single' ? (
-              <select
-                value={selectedFamilyId}
-                onChange={(e) => setSelectedFamilyId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none dark:border-slate-700 dark:bg-slate-800"
-              >
-                {families.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.family_code} — {f.head_name}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-1.5">
+                <input
+                  type="text"
+                  value={familyQuery}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFamilyQuery(val);
+                    const q = val.trim().toLowerCase();
+                    if (q) {
+                      const first = families.find(
+                        (f) =>
+                          f.family_code?.toLowerCase().includes(q) ||
+                          f.head_name?.toLowerCase().includes(q)
+                      );
+                      if (first) setSelectedFamilyId(first.id);
+                    }
+                  }}
+                  placeholder="Cari kode/nama keluarga..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-800"
+                />
+                <select
+                  value={selectedFamilyId}
+                  onChange={(e) => setSelectedFamilyId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none dark:border-slate-700 dark:bg-slate-800"
+                >
+                  {searchableFamilies.slice(0, 200).map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.family_code} — {f.head_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             ) : scope === 'region' ? (
               <select
                 value={selectedRegion}
@@ -817,7 +857,33 @@ export function PrintingPage() {
         </div>
       ) : (
         <div className="space-y-8">
-          {pages.slice(0, 10).map((pageFamilies, pageIdx) => (
+          {pages.length > previewPageSize && (
+            <div className="no-print mx-auto flex max-w-4xl items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">
+                Preview Halaman {safePreviewBlock * previewPageSize + 1}–
+                {Math.min((safePreviewBlock + 1) * previewPageSize, pages.length)} dari {pages.length}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePreviewBlock === 0}
+                  onClick={() => setPreviewBlock((b) => Math.max(0, b - 1))}
+                  className="rounded-lg border border-slate-200 px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+                >
+                  ← Sebelumnya
+                </button>
+                <button
+                  type="button"
+                  disabled={safePreviewBlock >= totalPreviewBlocks - 1}
+                  onClick={() => setPreviewBlock((b) => Math.min(totalPreviewBlocks - 1, b + 1))}
+                  className="rounded-lg border border-slate-200 px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+                >
+                  Berikutnya →
+                </button>
+              </div>
+            </div>
+          )}
+          {previewPages.map((pageFamilies, pageIdx) => (
             <div
               key={pageIdx}
               className="print-page-break mx-auto max-w-4xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800"

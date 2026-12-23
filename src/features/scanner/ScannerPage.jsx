@@ -62,6 +62,13 @@ export function ScannerPage() {
   const qrInstanceRef = useRef(null);
   const lastScannedRef = useRef({ token: '', time: 0 });
   const hidBufferRef = useRef({ text: '', lastKeyTime: 0 });
+  const resultPanelRef = useRef(null);
+
+  useEffect(() => {
+    if ((verifiedData || scanError) && typeof window !== 'undefined' && window.innerWidth < 1024) {
+      resultPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [verifiedData, scanError]);
 
   // Load assigned events & check-in locations
   useEffect(() => {
@@ -571,7 +578,7 @@ export function ScannerPage() {
         </div>
 
         {/* Right: Family Verification & Individual Guardian Selection */}
-        <div className="lg:col-span-7">
+        <div ref={resultPanelRef} className="lg:col-span-7">
           {verifying ? (
             <div className="flex h-full min-h-[360px] flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900">
               <Loader2 className="h-8 w-8 animate-spin text-emerald-700" />

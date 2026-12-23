@@ -8,6 +8,7 @@ import {
   MailOpen,
   Loader2,
   QrCode as QrIcon,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { toast } from '@/stores/toastStore';
@@ -30,12 +31,76 @@ async function loadImageAsDataUrl(url) {
   }
 }
 
+function sanitizeFilename(text) {
+  return String(text || 'Keluarga')
+    .replace(/[^a-zA-Z0-9\s_-]/g, '')
+    .trim()
+    .replace(/\s+/g, '_');
+}
+
+async function buildNamedQrPngDataUrl(fam, token) {
+  const qrDataUrl = await QRCode.toDataURL(`M2A:${token}`, {
+    width: 400,
+    margin: 2,
+    color: { dark: '#064e3b', light: '#ffffff' },
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 460;
+  canvas.height = 540;
+  const ctx = canvas.getContext('2d');
+
+  // White card background + subtle border
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#d1fae5';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+
+  // Draw QR Code
+  const img = await new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = reject;
+    image.src = qrDataUrl;
+  });
+  ctx.drawImage(img, 30, 24, 400, 400);
+
+  // Family code
+  ctx.fillStyle = '#064e3b';
+  ctx.font = 'bold 20px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(fam.family_code || '', canvas.width / 2, 452);
+
+  // Family head name
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 22px sans-serif';
+  const nameText = String(fam.head_name || '');
+  ctx.fillText(nameText.length > 30 ? `${nameText.slice(0, 28)}…` : nameText, canvas.width / 2, 486);
+
+  // Region / group subtitle
+  const subText = [fam.region, fam.group_name].filter(Boolean).join(' · ');
+  if (subText) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '15px sans-serif';
+    ctx.fillText(subText.length > 42 ? `${subText.slice(0, 40)}…` : subText, canvas.width / 2, 514);
+  }
+
+  const dataUrl = canvas.toDataURL('image/png');
+  const safeName = sanitizeFilename(fam.head_name);
+  const safeCode = sanitizeFilename(fam.family_code);
+  return {
+    dataUrl,
+    filename: `QR_${safeCode}_${safeName}.png`,
+  };
+}
+
 export function PrintingPage() {
   const [families, setFamilies] = useState([]);
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const [template, setTemplate] = useState('id_card'); // 'id_card' | 'invitation'
+  const [template, setTemplate] = useState('id_card'); // 'id_card' | 'invitation' | 'qr_only'
   const [scope, setScope] = useState('all'); // 'all' | 'single' | 'region' | 'group'
   const [selectedFamilyId, setSelectedFamilyId] = useState('');
   const [selectedRegion, setSelectedRegion] = useState('');
@@ -44,6 +109,7 @@ export function PrintingPage() {
   const [layoutMode, setLayoutMode] = useState('grid_4'); // 'grid_4' | 'grid_6' | 'cr80' | 'a6'
   const [qrMap, setQrMap] = useState({});
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [downloadingPng, setDownloadingPng] = useState(false);
   const [pdfProgress, setPdfProgress] = useState({ current: 0, total: 0 });
 
   const [branding, setBranding] = useState({
@@ -158,6 +224,62 @@ export function PrintingPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visiblePreviewIdsKey]);
+
+  const triggerPngDownload = (dataUrl, filename) => {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const handleDownloadSingleQrPng = async (fam) => {
+    const activeQr = (fam.family_qr_codes || []).find((q) => q.status === 'active');
+    if (!activeQr) {
+      toast.warning('QR tidak tersedia', `Keluarga ${fam.head_name} belum memiliki QR aktif.`);
+      return;
+    }
+    try {
+      const { dataUrl, filename } = await buildNamedQrPngDataUrl(fam, activeQr.token);
+      triggerPngDownload(dataUrl, filename);
+      toast.success('QR PNG diunduh', filename);
+    } catch (err) {
+      toast.error('Gagal mengunduh QR PNG', err.message);
+    }
+  };
+
+  const handleDownloadAllQrPng = async () => {
+    if (targetFamilies.length === 0) {
+      toast.warning('Tidak ada data', 'Pilih minimal satu keluarga yang memiliki QR aktif.');
+      return;
+    }
+    if (
+      targetFamilies.length > 20 &&
+      !window.confirm(
+        `Anda akan mengunduh ${targetFamilies.length} file PNG terpisah. Browser mungkin meminta izin multiple downloads.\n\nLanjutkan? (Untuk jumlah besar, disarankan gunakan Download PDF)`
+      )
+    ) {
+      return;
+    }
+    setDownloadingPng(true);
+    try {
+      let count = 0;
+      for (const fam of targetFamilies) {
+        const activeQr = (fam.family_qr_codes || []).find((q) => q.status === 'active');
+        if (!activeQr) continue;
+        const { dataUrl, filename } = await buildNamedQrPngDataUrl(fam, activeQr.token);
+        triggerPngDownload(dataUrl, filename);
+        count++;
+        await new Promise((resolve) => setTimeout(resolve, 140));
+      }
+      toast.success('Download QR PNG selesai', `${count} file QR bernama keluarga berhasil diunduh.`);
+    } catch (err) {
+      toast.error('Gagal mengunduh QR PNG', err.message);
+    } finally {
+      setDownloadingPng(false);
+    }
+  };
 
   const handleDownloadPdf = async () => {
     if (targetFamilies.length === 0) {
@@ -331,6 +453,46 @@ export function PrintingPage() {
           doc.line(10, 136, 95, 136);
           doc.setFontSize(7.5);
           doc.text(`${fam.region || '-'} · ${fam.group_name || '-'}  |  Hal. ${globalIdx + 1}/${totalItems}`, 52.5, 142, { align: 'center' });
+        } else if (template === 'qr_only') {
+          const perPage = layoutMode === 'grid_6' ? 6 : 4;
+          const posInPage = idx % perPage;
+          if (idx > 0 && posInPage === 0) doc.addPage();
+
+          const col = posInPage % 2;
+          const row = Math.floor(posInPage / 2);
+          const x = 14 + col * 94;
+          const y = 16 + row * 84;
+          const w = 88;
+          const h = 76;
+
+          doc.setDrawColor(209, 250, 229);
+          doc.setFillColor(255, 255, 255);
+          doc.roundedRect(x, y, w, h, 3, 3, 'FD');
+
+          doc.addImage(qrDataUrl, 'PNG', x + (w - 46) / 2, y + 5, 46, 46);
+
+          doc.setTextColor(6, 78, 59);
+          doc.setFontSize(8.5);
+          doc.text(fam.family_code, x + w / 2, y + 57, { align: 'center' });
+
+          doc.setTextColor(15, 23, 42);
+          doc.setFontSize(10);
+          doc.text(fam.head_name, x + w / 2, y + 63, { align: 'center', maxWidth: w - 10 });
+
+          doc.setTextColor(100, 116, 139);
+          doc.setFontSize(7.5);
+          doc.text(`${fam.region || '-'} · ${fam.group_name || '-'}`, x + w / 2, y + 70, {
+            align: 'center',
+            maxWidth: w - 10,
+          });
+
+          if (posInPage === perPage - 1 || idx === batchFamilies.length - 1) {
+            const pageNum = Math.floor(globalIdx / perPage) + 1;
+            const totalPages = Math.ceil(totalItems / perPage);
+            doc.setTextColor(100, 116, 139);
+            doc.setFontSize(8);
+            doc.text(`Halaman ${pageNum} dari ${totalPages}`, 105, 288, { align: 'center' });
+          }
         } else {
           // A4 Grid (4 or 6 cards per page)
           const perPage = layoutMode === 'grid_6' ? 6 : 4;
@@ -393,10 +555,14 @@ export function PrintingPage() {
       }
 
         const partSuffix = totalParts > 1 ? `_Part${partIdx + 1}_of_${totalParts}` : '';
+        const singleSlug =
+          targetFamilies.length === 1 ? `_${sanitizeFilename(targetFamilies[0].head_name)}` : '';
         const filename =
           template === 'invitation'
-            ? `Undangan_Milad_2_Abad_${targetFamilies.length}_Keluarga${partSuffix}.pdf`
-            : `IDCard_${layoutMode}_Milad_2_Abad_${targetFamilies.length}_Keluarga${partSuffix}.pdf`;
+            ? `Undangan_Milad_2_Abad${singleSlug}_${targetFamilies.length}_Keluarga${partSuffix}.pdf`
+            : template === 'qr_only'
+            ? `QR_Keluarga_Milad_2_Abad${singleSlug}_${targetFamilies.length}_Keluarga${partSuffix}.pdf`
+            : `IDCard_${layoutMode}_Milad_2_Abad${singleSlug}_${targetFamilies.length}_Keluarga${partSuffix}.pdf`;
         doc.save(filename);
       }
 
@@ -437,6 +603,23 @@ export function PrintingPage() {
               Cetak Browser
             </button>
             <button
+              onClick={handleDownloadAllQrPng}
+              disabled={downloadingPng || targetFamilies.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-700 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-800 shadow-xs hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
+              {downloadingPng ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Mengunduh PNG...
+                </>
+              ) : (
+                <>
+                  <ImageIcon className="h-4 w-4" />
+                  Download QR PNG ({targetFamilies.length})
+                </>
+              )}
+            </button>
+            <button
               onClick={handleDownloadPdf}
               disabled={generatingPdf || targetFamilies.length === 0}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-900 disabled:opacity-60"
@@ -460,7 +643,7 @@ export function PrintingPage() {
         <div className="grid gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-xs sm:grid-cols-2 lg:grid-cols-5 dark:border-slate-800 dark:bg-slate-900">
           <div>
             <label className="mb-1 block font-semibold text-slate-500">Template Dokumen</label>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={() => setTemplate('id_card')}
@@ -484,6 +667,18 @@ export function PrintingPage() {
               >
                 <MailOpen className="h-3.5 w-3.5" />
                 Undangan
+              </button>
+              <button
+                type="button"
+                onClick={() => setTemplate('qr_only')}
+                className={`flex items-center justify-center gap-1 rounded-xl py-2 font-bold ${
+                  template === 'qr_only'
+                    ? 'bg-emerald-800 text-white'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <QrIcon className="h-3.5 w-3.5" />
+                QR Saja
               </button>
             </div>
           </div>
@@ -662,6 +857,36 @@ export function PrintingPage() {
                         <span>{fam.region || 'Umum'}</span>
                         <span className="font-semibold text-emerald-800">{fam.group_name || '-'}</span>
                       </div>
+                    </div>
+                  ) : template === 'qr_only' ? (
+                    <div
+                      key={fam.id}
+                      className="print-break-inside-avoid flex flex-col items-center justify-between rounded-2xl border border-emerald-200 bg-white p-5 text-center text-slate-900 shadow-xs"
+                    >
+                      <div className="rounded-xl border border-slate-100 bg-white p-2">
+                        {qrMap[fam.id] && (
+                          <img src={qrMap[fam.id]} alt={`QR ${fam.head_name}`} className="h-40 w-40" />
+                        )}
+                      </div>
+                      <div className="mt-3 w-full space-y-0.5">
+                        <p className="font-mono text-xs font-extrabold text-emerald-800">
+                          {fam.family_code}
+                        </p>
+                        <p className="truncate text-sm font-extrabold text-slate-900">
+                          {fam.head_name}
+                        </p>
+                        <p className="truncate text-[11px] text-slate-500">
+                          {fam.region || 'Umum'} · {fam.group_name || '-'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadSingleQrPng(fam)}
+                        className="no-print mt-3 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100"
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        Unduh PNG ({fam.family_code})
+                      </button>
                     </div>
                   ) : (
                     <div

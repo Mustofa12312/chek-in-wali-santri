@@ -25,6 +25,9 @@ Deno.serve(async (req) => {
       if (!email || !password || !full_name || !role_code) {
         return errorResponse('Email, password, nama lengkap, dan role wajib diisi', 400, 'MISSING_PARAMS', req);
       }
+      if (String(password).length < 8) {
+        return errorResponse('Password minimal 8 karakter', 400, 'WEAK_PASSWORD', req);
+      }
 
       const { data: roleRow, error: roleErr } = await admin
         .from('roles')
@@ -77,6 +80,15 @@ Deno.serve(async (req) => {
       const { user_id, full_name, phone, role_code, is_active, new_password } = body;
       if (!user_id) return errorResponse('Parameter user_id wajib diisi', 400, 'MISSING_PARAMS', req);
 
+      if (user_id === auth.user.id) {
+        if (is_active === false) {
+          return errorResponse('Tidak dapat menonaktifkan akun Anda sendiri', 400, 'SELF_DEACTIVATE_FORBIDDEN', req);
+        }
+        if (role_code && role_code !== 'super_admin') {
+          return errorResponse('Tidak dapat menurunkan role akun Anda sendiri', 400, 'SELF_DEMOTE_FORBIDDEN', req);
+        }
+      }
+
       const patch: Record<string, unknown> = {};
       if (full_name !== undefined) patch.full_name = String(full_name).trim();
       if (phone !== undefined) patch.phone = phone ? String(phone).trim() : null;
@@ -87,7 +99,10 @@ Deno.serve(async (req) => {
         patch.role_id = roleRow.id;
       }
 
-      if (new_password && String(new_password).length >= 6) {
+      if (new_password !== undefined && String(new_password).length > 0) {
+        if (String(new_password).length < 8) {
+          return errorResponse('Password baru minimal 8 karakter', 400, 'WEAK_PASSWORD', req);
+        }
         const { error: pwErr } = await admin.auth.admin.updateUserById(user_id, {
           password: String(new_password),
         });

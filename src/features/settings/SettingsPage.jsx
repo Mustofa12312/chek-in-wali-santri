@@ -75,8 +75,13 @@ export function SettingsPage() {
   const handleLogoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      toast.warning('Format tidak didukung', 'Unggah file gambar PNG, JPG, atau WebP.');
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      toast.warning('Format tidak didukung', 'Unggah gambar PNG, JPG, atau WebP (SVG tidak diizinkan demi keamanan).');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.warning('Ukuran file terlalu besar', 'Maksimal ukuran logo adalah 2 MB.');
       return;
     }
     setUploadingLogo(true);

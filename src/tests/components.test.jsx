@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { ProtectedRoute } from '@/app/router/ProtectedRoute';
@@ -23,7 +23,9 @@ describe('UI Security & Offline Components', () => {
     const { container, rerender } = render(<OfflineBanner />);
     expect(container.firstChild).toBeNull();
 
-    useAuthStore.setState({ isOnline: false });
+    act(() => {
+      useAuthStore.setState({ isOnline: false });
+    });
     rerender(<OfflineBanner />);
     expect(screen.getByText(/Koneksi Internet Terputus/i)).toBeTruthy();
   });

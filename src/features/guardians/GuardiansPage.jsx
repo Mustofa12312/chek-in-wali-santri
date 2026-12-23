@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { UserCheck, Plus, Search, Edit2, Power, Loader2 } from 'lucide-react';
+import { UserCheck, Plus, Search, Edit2, Power, Trash2, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Modal } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -186,6 +186,27 @@ export function GuardiansPage() {
     }
   };
 
+  const handleSoftDelete = async (g) => {
+    if (
+      !window.confirm(
+        `Hapus (soft delete) wali "${g.full_name}"?\n\nRiwayat kehadiran terdahulu tetap terjaga.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const { error } = await supabase.rpc('soft_delete_guardian', {
+        p_guardian_id: g.id,
+        p_reason: 'Dihapus melalui halaman Data Wali',
+      });
+      if (error) throw error;
+      toast.success('Wali dihapus', g.full_name);
+      loadData();
+    } catch (err) {
+      toast.error('Gagal menghapus wali', err.message);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -310,8 +331,16 @@ export function GuardiansPage() {
                           className={`rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 ${
                             g.is_active ? 'text-amber-600' : 'text-emerald-600'
                           }`}
+                          title={g.is_active ? 'Nonaktifkan' : 'Aktifkan'}
                         >
                           <Power className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleSoftDelete(g)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                          title="Hapus Wali (Soft Delete)"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </td>

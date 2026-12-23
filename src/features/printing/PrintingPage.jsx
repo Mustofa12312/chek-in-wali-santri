@@ -173,23 +173,29 @@ export function PrintingPage() {
 
       const isCr80 = template === 'id_card' && layoutMode === 'cr80';
       const isA6 = template === 'id_card' && layoutMode === 'a6';
-
-      const doc = isCr80
-        ? new jsPDF({ orientation: 'landscape', unit: 'mm', format: [85.6, 54] })
-        : isA6
-        ? new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a6' })
-        : new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-
+      const PDF_BATCH_SIZE = 250;
       const totalItems = targetFamilies.length;
+      const totalParts = Math.ceil(totalItems / PDF_BATCH_SIZE);
 
-      for (let idx = 0; idx < totalItems; idx++) {
-        // Yield periodically to keep browser responsive during bulk PDF builds
-        if (idx > 0 && idx % 15 === 0) {
-          setPdfProgress({ current: idx, total: totalItems });
-          await new Promise((resolve) => setTimeout(resolve, 0));
-        }
+      for (let partIdx = 0; partIdx < totalParts; partIdx++) {
+        const start = partIdx * PDF_BATCH_SIZE;
+        const end = Math.min(start + PDF_BATCH_SIZE, totalItems);
+        const batchFamilies = targetFamilies.slice(start, end);
 
-        const fam = targetFamilies[idx];
+        const doc = isCr80
+          ? new jsPDF({ orientation: 'landscape', unit: 'mm', format: [85.6, 54] })
+          : isA6
+          ? new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a6' })
+          : new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+        for (let idx = 0; idx < batchFamilies.length; idx++) {
+          const globalIdx = start + idx;
+          if (globalIdx > 0 && globalIdx % 15 === 0) {
+            setPdfProgress({ current: globalIdx, total: totalItems });
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+
+          const fam = batchFamilies[idx];
         const activeQr = fam.family_qr_codes.find((q) => q.status === 'active');
         const qrDataUrl =
           qrMap[fam.id] ||
@@ -268,7 +274,7 @@ export function PrintingPage() {
 
           doc.setTextColor(100, 116, 139);
           doc.setFontSize(8);
-          doc.text(`Halaman ${idx + 1} dari ${totalItems}  ·  ${fam.family_code}`, 105, 285, { align: 'center' });
+          doc.text(`Halaman ${globalIdx + 1} dari ${totalItems}  ·  ${fam.family_code}`, 105, 285, { align: 'center' });
         } else if (isCr80) {
           if (idx > 0) doc.addPage();
           doc.setFillColor(6, 78, 59);
@@ -296,7 +302,7 @@ export function PrintingPage() {
           doc.setDrawColor(212, 175, 55);
           doc.line(3, 47, 82.6, 47);
           doc.setFontSize(6);
-          doc.text(`${fam.region || '-'} · ${fam.group_name || '-'} (${idx + 1}/${totalItems})`, 4, 51);
+          doc.text(`${fam.region || '-'} · ${fam.group_name || '-'} (${globalIdx + 1}/${totalItems})`, 4, 51);
         } else if (isA6) {
           if (idx > 0) doc.addPage();
           doc.setFillColor(6, 78, 59);
@@ -324,7 +330,7 @@ export function PrintingPage() {
           doc.setDrawColor(212, 175, 55);
           doc.line(10, 136, 95, 136);
           doc.setFontSize(7.5);
-          doc.text(`${fam.region || '-'} · ${fam.group_name || '-'}  |  Hal. ${idx + 1}/${totalItems}`, 52.5, 142, { align: 'center' });
+          doc.text(`${fam.region || '-'} · ${fam.group_name || '-'}  |  Hal. ${globalIdx + 1}/${totalItems}`, 52.5, 142, { align: 'center' });
         } else {
           // A4 Grid (4 or 6 cards per page)
           const perPage = layoutMode === 'grid_6' ? 6 : 4;
@@ -376,8 +382,8 @@ export function PrintingPage() {
           doc.setFontSize(7);
           doc.text(`${fam.region || '-'} · ${fam.group_name || '-'}`, x + 5, y + h - 4.5);
 
-          if (posInPage === perPage - 1 || idx === totalItems - 1) {
-            const pageNum = Math.floor(idx / perPage) + 1;
+          if (posInPage === perPage - 1 || idx === batchFamilies.length - 1) {
+            const pageNum = Math.floor(globalIdx / perPage) + 1;
             const totalPages = Math.ceil(totalItems / perPage);
             doc.setTextColor(100, 116, 139);
             doc.setFontSize(8);
@@ -386,13 +392,21 @@ export function PrintingPage() {
         }
       }
 
+        const partSuffix = totalParts > 1 ? `_Part${partIdx + 1}_of_${totalParts}` : '';
+        const filename =
+          template === 'invitation'
+            ? `Undangan_Milad_2_Abad_${targetFamilies.length}_Keluarga${partSuffix}.pdf`
+            : `IDCard_${layoutMode}_Milad_2_Abad_${targetFamilies.length}_Keluarga${partSuffix}.pdf`;
+        doc.save(filename);
+      }
+
       setPdfProgress({ current: totalItems, total: totalItems });
-      const filename =
-        template === 'invitation'
-          ? `Undangan_Milad_2_Abad_${targetFamilies.length}_Keluarga.pdf`
-          : `IDCard_${layoutMode}_Milad_2_Abad_${targetFamilies.length}_Keluarga.pdf`;
-      doc.save(filename);
-      toast.success('PDF berhasil dibuat', filename);
+      toast.success(
+        'PDF berhasil dibuat',
+        totalParts > 1
+          ? `${totalParts} file PDF (maks. ${PDF_BATCH_SIZE} keluarga/file) diunduh.`
+          : `${totalItems} keluarga siap cetak.`
+      );
     } catch (err) {
       toast.error('Gagal membuat PDF', err.message);
     } finally {

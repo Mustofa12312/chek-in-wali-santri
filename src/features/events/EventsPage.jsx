@@ -9,6 +9,7 @@ import {
   XCircle,
   Loader2,
   Search,
+  Power,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/stores/authStore';
@@ -56,6 +57,7 @@ export function EventsPage() {
 
   // Pos Registrasi modal
   const [locModalOpen, setLocModalOpen] = useState(false);
+  const [editingLoc, setEditingLoc] = useState(null);
   const [locForm, setLocForm] = useState({ code: '', name: '', event_id: '', description: '' });
 
   // Event Guardians Eligibility modal
@@ -167,23 +169,87 @@ export function EventsPage() {
     }
   };
 
-  const handleCreateLocation = async (e) => {
+  const openCreateLocation = () => {
+    setEditingLoc(null);
+    setLocForm({ code: '', name: '', event_id: '', description: '' });
+    setLocModalOpen(true);
+  };
+
+  const openEditLocation = (loc) => {
+    setEditingLoc(loc);
+    setLocForm({
+      code: loc.code || '',
+      name: loc.name || '',
+      event_id: loc.event_id || '',
+      description: loc.description || '',
+    });
+    setLocModalOpen(true);
+  };
+
+  const handleSaveLocation = async (e) => {
     e.preventDefault();
     try {
-      const { error } = await supabase.from('checkin_locations').insert({
+      const payload = {
         code: locForm.code.trim().toUpperCase(),
         name: locForm.name.trim(),
         event_id: locForm.event_id || null,
         description: locForm.description.trim() || null,
-        is_active: true,
-      });
-      if (error) throw error;
-      toast.success('Pos registrasi ditambahkan', locForm.name);
+      };
+      if (editingLoc) {
+        const { error } = await supabase.from('checkin_locations').update(payload).eq('id', editingLoc.id);
+        if (error) throw error;
+        await supabase.rpc('write_audit_log', {
+          p_action: 'UPDATE_LOCATION',
+          p_entity_type: 'checkin_locations',
+          p_entity_id: editingLoc.id,
+          p_summary: `Memperbarui pos registrasi ${payload.name} (${payload.code})`,
+          p_metadata: payload,
+        });
+        toast.success('Pos registrasi diperbarui', payload.name);
+      } else {
+        const { data: created, error } = await supabase
+          .from('checkin_locations')
+          .insert({ ...payload, is_active: true })
+          .select('*')
+          .single();
+        if (error) throw error;
+        await supabase.rpc('write_audit_log', {
+          p_action: 'CREATE_LOCATION',
+          p_entity_type: 'checkin_locations',
+          p_entity_id: created.id,
+          p_summary: `Menambah pos registrasi ${payload.name} (${payload.code})`,
+          p_metadata: payload,
+        });
+        toast.success('Pos registrasi ditambahkan', payload.name);
+      }
       setLocForm({ code: '', name: '', event_id: '', description: '' });
+      setEditingLoc(null);
       setLocModalOpen(false);
       loadData();
     } catch (err) {
-      toast.error('Gagal menambah pos', err.message);
+      toast.error('Gagal menyimpan pos', err.message);
+    }
+  };
+
+  const toggleLocationActive = async (loc) => {
+    const next = !loc.is_active;
+    try {
+      const { error } = await supabase
+        .from('checkin_locations')
+        .update({ is_active: next })
+        .eq('id', loc.id);
+      if (error) throw error;
+      await supabase.rpc('write_audit_log', {
+        p_action: next ? 'ACTIVATE_LOCATION' : 'DEACTIVATE_LOCATION',
+        p_entity_type: 'checkin_locations',
+        p_entity_id: loc.id,
+        p_summary: `${next ? 'Mengaktifkan' : 'Menonaktifkan'} pos ${loc.name} (${loc.code})`,
+        p_metadata: { is_active: next },
+      });
+      toast.success(next ? 'Pos diaktifkan' : 'Pos dinonaktifkan', loc.name);
+      loadData();
+    } catch (err) {
+      toast.error('Gagal mengubah status pos', err.message);
     }
   };
 
@@ -265,7 +331,7 @@ export function EventsPage() {
         {canEdit && (
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => setLocModalOpen(true)}
+              onClick={openCreateLocation}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <MapPin className="h-4 w-4 text-amber-600" />
@@ -376,6 +442,7 @@ export function EventsPage() {
                 <th className="px-4 py-2.5">Acara Terkait</th>
                 <th className="px-4 py-2.5">Keterangan</th>
                 <th className="px-4 py-2.5">Status</th>
+                {canEdit && <th className="px-4 py-2.5 text-right">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -390,10 +457,38 @@ export function EventsPage() {
                   </td>
                   <td className="px-4 py-2.5 text-slate-500">{loc.description || '-'}</td>
                   <td className="px-4 py-2.5">
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        loc.is_active
+                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
                       {loc.is_active ? 'Aktif' : 'Nonaktif'}
                     </span>
                   </td>
+                  {canEdit && (
+                    <td className="px-4 py-2.5 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          onClick={() => openEditLocation(loc)}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-emerald-700 dark:hover:bg-slate-800"
+                          title="Edit Pos"
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => toggleLocationActive(loc)}
+                          className={`rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 ${
+                            loc.is_active ? 'text-amber-600' : 'text-emerald-600'
+                          }`}
+                          title={loc.is_active ? 'Nonaktifkan Pos' : 'Aktifkan Pos'}
+                        >
+                          <Power className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -527,13 +622,16 @@ export function EventsPage() {
         </form>
       </Modal>
 
-      {/* Add Location Modal */}
+      {/* Add/Edit Location Modal */}
       <Modal
         open={locModalOpen}
-        onClose={() => setLocModalOpen(false)}
-        title="Tambah Pos Registrasi"
+        onClose={() => {
+          setLocModalOpen(false);
+          setEditingLoc(null);
+        }}
+        title={editingLoc ? 'Edit Pos Registrasi' : 'Tambah Pos Registrasi'}
       >
-        <form onSubmit={handleCreateLocation} className="space-y-3.5 text-xs">
+        <form onSubmit={handleSaveLocation} className="space-y-3.5 text-xs">
           <div>
             <label className="mb-1 block font-semibold">Kode Pos *</label>
             <input

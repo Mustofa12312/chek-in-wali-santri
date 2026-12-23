@@ -10,6 +10,7 @@ import {
   Loader2,
   UserCheck,
   GraduationCap,
+  Trash2,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Modal } from '@/components/ui/Modal';
@@ -214,6 +215,27 @@ export function FamiliesPage() {
     }
   };
 
+  const handleSoftDelete = async (fam) => {
+    if (
+      !window.confirm(
+        `Hapus (soft delete) keluarga "${fam.head_name}" (${fam.family_code})?\n\nQR keluarga akan dicabut dan data disembunyikan dari daftar aktif, tetapi riwayat kehadiran sebelumnya tetap tersimpan.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const { error } = await supabase.rpc('soft_delete_family', {
+        p_family_id: fam.id,
+        p_reason: 'Dihapus melalui halaman Data Keluarga',
+      });
+      if (error) throw error;
+      toast.success('Keluarga dihapus', `${fam.head_name} (${fam.family_code})`);
+      fetchFamilies();
+    } catch (err) {
+      toast.error('Gagal menghapus keluarga', err.message);
+    }
+  };
+
   const handleMerge = async (e) => {
     e.preventDefault();
     if (!mergeSource || !mergeTarget || mergeSource === mergeTarget) {
@@ -415,6 +437,13 @@ export function FamiliesPage() {
                             title={fam.is_active ? 'Nonaktifkan' : 'Aktifkan'}
                           >
                             <Power className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleSoftDelete(fam)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                            title="Hapus Keluarga (Soft Delete)"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </td>

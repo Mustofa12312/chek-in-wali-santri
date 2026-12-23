@@ -1,7 +1,7 @@
 /**
  * Helper to fetch all rows beyond PostgREST's default 1000-row cap cleanly.
  */
-export async function fetchAllPages(buildQuery, pageSize = 1000, maxPages = 10) {
+export async function fetchAllPages(buildQuery, pageSize = 1000, maxPages = 100) {
   const all = [];
   for (let page = 0; page < maxPages; page++) {
     const from = page * pageSize;

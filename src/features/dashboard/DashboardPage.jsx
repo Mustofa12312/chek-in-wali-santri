@@ -39,7 +39,7 @@ function ChartTooltip({ active, payload, label, unit = 'wali' }) {
 }
 
 export function DashboardPage() {
-  const { roleCode, profile, isOnline } = useAuthStore();
+  const { roleCode, profile, assignments, isOnline } = useAuthStore();
   const [events, setEvents] = useState([]);
   const [selectedEventId, setSelectedEventId] = useState('ALL');
   const [stats, setStats] = useState(null);
@@ -180,6 +180,44 @@ export function DashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Operator Pos Assignment Strip (PRD 4.8) */}
+      {roleCode === ROLES.OPERATOR && (
+        <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-[11px] font-bold tracking-wider text-emerald-800 uppercase dark:text-emerald-300">
+                Penugasan Pos Operator
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {assignments.length === 0 ? (
+                  <span className="text-xs text-slate-500">Belum ada pos registrasi yang ditugaskan.</span>
+                ) : (
+                  assignments.map((a) => (
+                    <span
+                      key={a.id}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-emerald-800 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      <span className="font-mono text-[11px] font-bold text-[#0B4D36] dark:text-[#F5B700]">
+                        {a.events?.code || 'ACARA'}
+                      </span>
+                      <span>·</span>
+                      <span>{a.checkin_locations?.name || 'Semua Pos'}</span>
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+            <Link
+              to="/scanner"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0B4D36] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#083A28]"
+            >
+              <ScanLine className="h-4 w-4 text-[#F5B700]" />
+              Mulai Scan QR Keluarga
+            </Link>
+          </div>
+        </section>
+      )}
 
       {/* 2. Unified Hero Metric Strip (Replaces 5 repetitive KPI cards) */}
       <section className="islamic-pattern overflow-hidden rounded-2xl border border-[#083A28] text-white">

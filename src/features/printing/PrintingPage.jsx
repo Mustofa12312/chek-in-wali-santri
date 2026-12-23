@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import QRCode from 'qrcode';
+import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import {
   Printer,
@@ -110,6 +111,7 @@ export function PrintingPage() {
   const [qrMap, setQrMap] = useState({});
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [downloadingPng, setDownloadingPng] = useState(false);
+  const [pngProgress, setPngProgress] = useState({ current: 0, total: 0 });
   const [pdfProgress, setPdfProgress] = useState({ current: 0, total: 0 });
 
   const [branding, setBranding] = useState({
@@ -254,30 +256,60 @@ export function PrintingPage() {
       toast.warning('Tidak ada data', 'Pilih minimal satu keluarga yang memiliki QR aktif.');
       return;
     }
-    if (
-      targetFamilies.length > 20 &&
-      !window.confirm(
-        `Anda akan mengunduh ${targetFamilies.length} file PNG terpisah. Browser mungkin meminta izin multiple downloads.\n\nLanjutkan? (Untuk jumlah besar, disarankan gunakan Download PDF)`
-      )
-    ) {
+
+    if (targetFamilies.length === 1) {
+      await handleDownloadSingleQrPng(targetFamilies[0]);
       return;
     }
+
     setDownloadingPng(true);
+    setPngProgress({ current: 0, total: targetFamilies.length });
     try {
+      const zip = new JSZip();
+      const folder = zip.folder('QR_Wali_Santri');
+      const usedNames = new Set();
       let count = 0;
-      for (const fam of targetFamilies) {
+
+      for (let i = 0; i < targetFamilies.length; i++) {
+        if (i > 0 && i % 15 === 0) {
+          setPngProgress({ current: i, total: targetFamilies.length });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+
+        const fam = targetFamilies[i];
         const activeQr = (fam.family_qr_codes || []).find((q) => q.status === 'active');
         if (!activeQr) continue;
+
         const { dataUrl, filename } = await buildNamedQrPngDataUrl(fam, activeQr.token);
-        triggerPngDownload(dataUrl, filename);
+        let finalName = filename;
+        if (usedNames.has(finalName)) {
+          finalName = filename.replace(/\.png$/, `_${fam.id.slice(0, 6)}.png`);
+        }
+        usedNames.add(finalName);
+
+        const base64Data = dataUrl.split(',')[1];
+        folder.file(finalName, base64Data, { base64: true });
         count++;
-        await new Promise((resolve) => setTimeout(resolve, 140));
       }
-      toast.success('Download QR PNG selesai', `${count} file QR bernama keluarga berhasil diunduh.`);
+
+      setPngProgress({ current: targetFamilies.length, total: targetFamilies.length });
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const zipUrl = URL.createObjectURL(zipBlob);
+      const scopeSlug =
+        scope === 'region' && selectedRegion
+          ? `_${sanitizeFilename(selectedRegion)}`
+          : scope === 'group' && selectedGroup
+          ? `_${sanitizeFilename(selectedGroup)}`
+          : '';
+      triggerPngDownload(zipUrl, `QR_Keluarga_Milad_2_Abad${scopeSlug}_${count}_Keluarga.zip`);
+      setTimeout(() => URL.revokeObjectURL(zipUrl), 1000);
+
+      toast.success('ZIP QR berhasil dibuat', `${count} gambar QR bernama keluarga siap diunduh.`);
     } catch (err) {
-      toast.error('Gagal mengunduh QR PNG', err.message);
+      toast.error('Gagal mengemas QR ZIP', err.message);
     } finally {
       setDownloadingPng(false);
+      setPngProgress({ current: 0, total: 0 });
     }
   };
 
@@ -610,12 +642,14 @@ export function PrintingPage() {
               {downloadingPng ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Mengunduh PNG...
+                  Mengemas ZIP ({pngProgress.current}/{pngProgress.total})
                 </>
               ) : (
                 <>
                   <ImageIcon className="h-4 w-4" />
-                  Download QR PNG ({targetFamilies.length})
+                  {targetFamilies.length === 1
+                    ? 'Download QR PNG (1)'
+                    : `Download Semua QR (ZIP · ${targetFamilies.length})`}
                 </>
               )}
             </button>

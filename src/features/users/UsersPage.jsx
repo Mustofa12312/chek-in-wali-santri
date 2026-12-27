@@ -37,7 +37,7 @@ export function UsersPage() {
           .select(`
             *,
             roles(code, name),
-            user_event_assignments(id, event_id, location_id, is_active, events(code, name), checkin_locations(name))
+            user_event_assignments!user_event_assignments_user_id_fkey(id, event_id, location_id, is_active, events(code, name), checkin_locations(name))
           `)
           .order('created_at', { ascending: true }),
         supabase.from('events').select('id, code, name').order('start_date'),

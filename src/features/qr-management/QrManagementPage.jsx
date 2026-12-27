@@ -60,13 +60,31 @@ export function QrManagementPage() {
     loadFamilies();
   }, [loadFamilies]);
 
+  const callQrFunctionOrRpc = async (endpoint, body, rpcName, rpcParams = {}) => {
+    try {
+      const { data } = await functionsApi.post(endpoint, body);
+      return data;
+    } catch (edgeErr) {
+      if (edgeErr?.status === 404 || edgeErr?.isNetworkError) {
+        const { data, error } = await supabase.rpc(rpcName, rpcParams);
+        if (error) throw error;
+        return data;
+      }
+      throw edgeErr;
+    }
+  };
+
   const handleBulkGenerate = async () => {
     setBulkLoading(true);
     try {
-      const { data } = await functionsApi.post('/generate-family-qr', { mode: 'bulk_missing' });
+      const data = await callQrFunctionOrRpc(
+        '/generate-family-qr',
+        { mode: 'bulk_missing' },
+        'generate_missing_family_qrs'
+      );
       toast.success(
         'Generate QR massal selesai',
-        `${data.generated_count || 0} keluarga baru mendapatkan QR Code 256-bit.`
+        `${data?.generated_count || 0} keluarga baru mendapatkan QR Code 256-bit.`
       );
       loadFamilies();
     } catch (err) {
@@ -96,16 +114,22 @@ export function QrManagementPage() {
     setSubmitting(true);
     try {
       if (actionModal.type === 'reissue') {
-        await functionsApi.post('/generate-family-qr', {
-          family_id: actionModal.family.id,
-          reason: reason.trim() || 'Penerbitan ulang QR oleh Super Admin',
-        });
+        const reissueReason = reason.trim() || 'Penerbitan ulang QR oleh Super Admin';
+        await callQrFunctionOrRpc(
+          '/generate-family-qr',
+          { family_id: actionModal.family.id, reason: reissueReason },
+          'generate_family_qr_token',
+          { p_family_id: actionModal.family.id, p_reason: reissueReason }
+        );
         toast.success('QR diterbitkan ulang', `Token QR lama otomatis dicabut.`);
       } else {
-        await functionsApi.post('/revoke-family-qr', {
-          family_id: actionModal.family.id,
-          reason: reason.trim() || 'Dinonaktifkan oleh Super Admin',
-        });
+        const revokeReason = reason.trim() || 'Dinonaktifkan oleh Super Admin';
+        await callQrFunctionOrRpc(
+          '/revoke-family-qr',
+          { family_id: actionModal.family.id, reason: revokeReason },
+          'revoke_family_qr_token',
+          { p_family_id: actionModal.family.id, p_reason: revokeReason }
+        );
         toast.warning('QR dinonaktifkan', actionModal.family.head_name);
       }
       setActionModal(null);

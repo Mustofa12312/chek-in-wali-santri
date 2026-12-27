@@ -147,7 +147,54 @@ export function ScannerPage() {
     loadPosHistory();
   }, [loadPosHistory]);
 
-  // Verify token against backend Edge Function
+  const verifyQrWithFallback = useCallback(async (tokenValue, eventId) => {
+    try {
+      const { data } = await functionsApi.post('/verify-family-qr', {
+        token: tokenValue,
+        event_id: eventId,
+      });
+      return data;
+    } catch (edgeErr) {
+      if (edgeErr?.status === 404 || edgeErr?.isNetworkError) {
+        const { data, error } = await supabase.rpc('verify_family_qr', {
+          p_token: String(tokenValue),
+          p_event_id: String(eventId),
+        });
+        if (error) throw error;
+        return data;
+      }
+      throw edgeErr;
+    }
+  }, []);
+
+  const checkinWithFallback = useCallback(async (payload) => {
+    try {
+      const { data } = await functionsApi.post('/checkin', payload);
+      return data;
+    } catch (edgeErr) {
+      if (edgeErr?.status === 404 || edgeErr?.isNetworkError) {
+        const { data, error } = await supabase.rpc('perform_guardian_checkin', {
+          p_event_id: payload.event_id,
+          p_location_id: payload.location_id,
+          p_token: String(payload.token),
+          p_guardian_ids: payload.guardian_ids,
+          p_method: payload.method,
+          p_override: Boolean(payload.override),
+          p_override_reason: payload.override_reason,
+        });
+        if (error) throw error;
+        if (data && data.ok === false) {
+          const err = new Error(data.message || 'Check-in ditolak server');
+          err.code = data.code;
+          throw err;
+        }
+        return data;
+      }
+      throw edgeErr;
+    }
+  }, []);
+
+  // Verify token against backend Edge Function (with atomic RPC fallback)
   const handleVerifyToken = useCallback(
     async (rawToken, methodSource = 'usb_scanner') => {
       const cleaned = String(rawToken || '').trim();
@@ -187,10 +234,7 @@ export function ScannerPage() {
       setOverrideReason('');
 
       try {
-        const { data } = await functionsApi.post('/verify-family-qr', {
-          token: cleaned,
-          event_id: selectedEventId,
-        });
+        const data = await verifyQrWithFallback(cleaned, selectedEventId);
 
         if (!data.valid) {
           playErrorSound(soundOn);
@@ -213,7 +257,7 @@ export function ScannerPage() {
         setVerifying(false);
       }
     },
-    [isOnline, selectedEventId, selectedLocationId, soundOn]
+    [isOnline, selectedEventId, selectedLocationId, soundOn, verifyQrWithFallback]
   );
 
   // Global USB / Bluetooth Keyboard HID Scanner Listener
@@ -311,7 +355,7 @@ export function ScannerPage() {
 
     setCheckingIn(true);
     try {
-      const { data } = await functionsApi.post('/checkin', {
+      const data = await checkinWithFallback({
         event_id: selectedEventId,
         location_id: selectedLocationId,
         token: activeToken,
@@ -340,10 +384,7 @@ export function ScannerPage() {
       }
 
       // Refresh verification state to show updated timestamps
-      const { data: refreshed } = await functionsApi.post('/verify-family-qr', {
-        token: activeToken,
-        event_id: selectedEventId,
-      });
+      const refreshed = await verifyQrWithFallback(activeToken, selectedEventId);
       if (refreshed?.valid) {
         setVerifiedData((prev) => ({ ...refreshed, detectedMethod: prev?.detectedMethod }));
       }

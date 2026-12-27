@@ -168,26 +168,65 @@ export function ImportsPage() {
     setProgress({ current: 0, total: parsedRows.length, success: 0, errors: 0 });
 
     try {
-      const { data: startRes } = await functionsApi.post('/import-guardians', {
-        action: 'start',
-        file_name: fileName,
-        total_rows: parsedRows.length,
-      });
+      let useDirectRpc = false;
+      let job;
 
-      const jobId = startRes.job.id;
+      try {
+        const { data: startRes } = await functionsApi.post('/import-guardians', {
+          action: 'start',
+          file_name: fileName,
+          total_rows: parsedRows.length,
+        });
+        job = startRes.job;
+      } catch (edgeErr) {
+        if (edgeErr?.status === 404 || edgeErr?.isNetworkError) {
+          useDirectRpc = true;
+          const { data: authData } = await supabase.auth.getUser();
+          const { data: createdJob, error: jobErr } = await supabase
+            .from('import_jobs')
+            .insert({
+              file_name: fileName || 'import.xlsx',
+              total_rows: parsedRows.length,
+              status: 'processing',
+              created_by: authData?.user?.id || null,
+              started_at: new Date().toISOString(),
+            })
+            .select('*')
+            .single();
+          if (jobErr) throw jobErr;
+          job = createdJob;
+        } else {
+          throw edgeErr;
+        }
+      }
+
+      const jobId = job.id;
       let totalSuccess = 0;
       let totalError = 0;
 
       for (let offset = 0; offset < parsedRows.length; offset += BATCH_SIZE) {
         const chunk = parsedRows.slice(offset, offset + BATCH_SIZE);
-        const { data: batchRes } = await functionsApi.post('/import-guardians', {
-          action: 'batch',
-          job_id: jobId,
-          rows: chunk,
-          row_offset: offset,
-        });
-        totalSuccess += Number(batchRes.success || 0);
-        totalError += Number(batchRes.errors || 0);
+        let batchRes;
+        if (useDirectRpc) {
+          const { data: rpcData, error: rpcErr } = await supabase.rpc('import_guardians_batch', {
+            p_job_id: jobId,
+            p_rows: chunk,
+            p_row_offset: offset,
+          });
+          if (rpcErr) throw rpcErr;
+          batchRes = rpcData;
+        } else {
+          const res = await functionsApi.post('/import-guardians', {
+            action: 'batch',
+            job_id: jobId,
+            rows: chunk,
+            row_offset: offset,
+          });
+          batchRes = res.data;
+        }
+
+        totalSuccess += Number(batchRes?.success || 0);
+        totalError += Number(batchRes?.errors || 0);
         setProgress({
           current: Math.min(offset + chunk.length, parsedRows.length),
           total: parsedRows.length,
@@ -196,10 +235,30 @@ export function ImportsPage() {
         });
       }
 
-      await functionsApi.post('/import-guardians', {
-        action: 'finish',
-        job_id: jobId,
-      });
+      if (useDirectRpc) {
+        const { data: finishedJob, error: finErr } = await supabase
+          .from('import_jobs')
+          .update({
+            status: 'completed',
+            completed_at: new Date().toISOString(),
+          })
+          .eq('id', jobId)
+          .select('*')
+          .single();
+        if (finErr) throw finErr;
+        await supabase.rpc('write_audit_log', {
+          p_action: 'IMPORT_GUARDIANS',
+          p_entity_type: 'import_jobs',
+          p_entity_id: jobId,
+          p_summary: `Import ${finishedJob.file_name}: ${finishedJob.success_rows} berhasil, ${finishedJob.error_rows} gagal`,
+          p_metadata: finishedJob,
+        });
+      } else {
+        await functionsApi.post('/import-guardians', {
+          action: 'finish',
+          job_id: jobId,
+        });
+      }
 
       toast.success(
         'Import selesai',

@@ -2,12 +2,14 @@ import { useEffect, useState, useCallback } from 'react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { BarChart3, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
+import { BarChart3, FileSpreadsheet, FileText, Loader2, CalendarDays } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { functionsApi } from '@/lib/axios';
 import { StatCard } from '@/components/ui/StatCard';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { toast } from '@/stores/toastStore';
 import { formatDateTimeWIB, formatNumber, formatRelation } from '@/utils/formatters';
+import { fetchAllPages } from '@/utils/supabasePagination';
 
 export function ReportsPage() {
   const [events, setEvents] = useState([]);
@@ -21,14 +23,23 @@ export function ReportsPage() {
       .from('events')
       .select('id, code, name, status')
       .order('start_date', { ascending: true })
-      .then(({ data }) => {
-        setEvents(data || []);
-        if (data?.[0]) setSelectedEventId(data[0].id);
+      .then(({ data, error }) => {
+        if (error) toast.error('Gagal memuat daftar acara', error.message);
+        const list = data || [];
+        setEvents(list);
+        if (list[0]) {
+          setSelectedEventId(list[0].id);
+        } else {
+          setLoading(false);
+        }
       });
   }, []);
 
   const loadReportStats = useCallback(async () => {
-    if (!selectedEventId) return;
+    if (!selectedEventId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const { data, error } = await supabase.rpc('get_event_dashboard_stats', {
@@ -47,14 +58,124 @@ export function ReportsPage() {
     loadReportStats();
   }, [loadReportStats]);
 
+  const fetchExportFallback = async (eventId, reportType) => {
+    const { data: event, error: evErr } = await supabase
+      .from('events')
+      .select('*')
+      .eq('id', eventId)
+      .single();
+    if (evErr || !event) throw new Error('Acara tidak ditemukan atau akses ditolak');
+
+    if (reportType === 'absent') {
+      const [eligible, presentRows] = await Promise.all([
+        fetchAllPages(() =>
+          supabase
+            .from('event_guardians')
+            .select(`
+              guardian_id,
+              is_eligible,
+              guardians!inner(
+                id, full_name, relation_to_family, phone, is_active, deleted_at,
+                families!inner(id, family_code, head_name, region, group_name)
+              )
+            `)
+            .eq('event_id', eventId)
+            .eq('is_eligible', true)
+            .order('guardian_id', { ascending: true })
+        ),
+        fetchAllPages(() =>
+          supabase
+            .from('attendance')
+            .select('guardian_id')
+            .eq('event_id', eventId)
+            .neq('status', 'cancelled')
+            .order('guardian_id', { ascending: true })
+        ),
+      ]);
+
+      const presentSet = new Set(presentRows.map((r) => r.guardian_id));
+      const rows = eligible
+        .filter((r) => r.guardians?.is_active && !r.guardians?.deleted_at && !presentSet.has(r.guardian_id))
+        .map((r) => ({
+          kode_keluarga: r.guardians.families.family_code,
+          nama_keluarga: r.guardians.families.head_name,
+          wilayah: r.guardians.families.region || '-',
+          kelompok: r.guardians.families.group_name || '-',
+          nama_wali: r.guardians.full_name,
+          hubungan: r.guardians.relation_to_family,
+          telepon: r.guardians.phone || '-',
+          status: 'Belum Hadir',
+        }));
+
+      await supabase.rpc('write_audit_log', {
+        p_action: 'EXPORT_ABSENT_REPORT',
+        p_entity_type: 'events',
+        p_entity_id: eventId,
+        p_summary: `Export daftar belum hadir acara ${event.code} (${rows.length} wali)`,
+        p_metadata: { count: rows.length },
+      });
+
+      return { ok: true, event, report_type: reportType, rows };
+    }
+
+    const attendanceRows = await fetchAllPages(() =>
+      supabase
+        .from('attendance')
+        .select(`
+          id, checked_in_at, method, status, override_reason,
+          guardians!inner(id, full_name, relation_to_family, phone),
+          families!inner(id, family_code, head_name, region, group_name),
+          checkin_locations(name, code),
+          profiles:checked_in_by(full_name)
+        `)
+        .eq('event_id', eventId)
+        .order('checked_in_at', { ascending: false })
+    );
+
+    const rows = attendanceRows.map((r) => ({
+      waktu_checkin: r.checked_in_at,
+      kode_keluarga: r.families.family_code,
+      nama_keluarga: r.families.head_name,
+      wilayah: r.families.region || '-',
+      kelompok: r.families.group_name || '-',
+      nama_wali: r.guardians.full_name,
+      hubungan: r.guardians.relation_to_family,
+      telepon: r.guardians.phone || '-',
+      pos_registrasi: r.checkin_locations?.name || '-',
+      petugas: r.profiles?.full_name || '-',
+      metode: r.method,
+      status: r.status,
+    }));
+
+    await supabase.rpc('write_audit_log', {
+      p_action: 'EXPORT_ATTENDANCE_REPORT',
+      p_entity_type: 'events',
+      p_entity_id: eventId,
+      p_summary: `Export laporan kehadiran acara ${event.code} (${rows.length} baris)`,
+      p_metadata: { count: rows.length },
+    });
+
+    return { ok: true, event, report_type: reportType, rows };
+  };
+
   const handleExport = async (format, reportType) => {
     if (!selectedEventId) return;
     setExporting(true);
     try {
-      const { data } = await functionsApi.post('/export-attendance', {
-        event_id: selectedEventId,
-        report_type: reportType,
-      });
+      let data;
+      try {
+        const res = await functionsApi.post('/export-attendance', {
+          event_id: selectedEventId,
+          report_type: reportType,
+        });
+        data = res.data;
+      } catch (edgeErr) {
+        if (edgeErr?.status === 404 || edgeErr?.isNetworkError) {
+          data = await fetchExportFallback(selectedEventId, reportType);
+        } else {
+          throw edgeErr;
+        }
+      }
 
       const eventName = data.event?.name || 'Acara';
       const eventCode = data.event?.code || 'EVENT';
@@ -175,6 +296,12 @@ export function ReportsPage() {
         <div className="flex justify-center py-16">
           <Loader2 className="h-6 w-6 animate-spin text-emerald-700" />
         </div>
+      ) : events.length === 0 ? (
+        <EmptyState
+          icon={CalendarDays}
+          title="Belum ada acara terdaftar"
+          description="Buat acara terlebih dahulu di menu Manajemen Acara untuk melihat statistik dan mengekspor laporan."
+        />
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
